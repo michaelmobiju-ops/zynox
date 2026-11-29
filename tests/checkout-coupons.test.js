@@ -1,0 +1,1 @@
+import test from "node:test";import assert from "node:assert/strict";import {discountAmount} from "../src/checkout-coupons.js";test("discount integer cents",()=>{assert.equal(discountAmount(199,10),19);assert.equal(discountAmount(100,50),50);assert.equal(discountAmount(1,99),0);});

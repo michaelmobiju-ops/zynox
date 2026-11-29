@@ -1,3 +1,4 @@
+import {couponTables,validCoupon,discountAmount} from "./checkout-coupons.js";
 import {checkoutBrand} from "./checkout-brand.js";
 import {confirmManual,releaseLegacyManual} from "./manual-stock.js";
 import {refreshAnnouncement} from "./product-announcement.js";
@@ -8,12 +9,12 @@ import {announceSale} from "./sale-notifications.js";
 export async function cart(interaction,env,ctx){
  const reply=(content,components=[])=>({type:4,data:{content,components,flags:64,allowed_mentions:{parse:[]}}});
  const custom=interaction.data?.custom_id||"";
- let action=["buy:","pick:","choose:","quantity:","checkout:","close:","copy-pix:","confirm-sale:","confirm-pix:"].find(x=>custom.startsWith(x));
+ let action=["buy:","pick:","choose:","quantity:","coupon:","coupon-submit:","uncoupon:","checkout:","close:","copy-pix:","confirm-sale:","confirm-pix:"].find(x=>custom.startsWith(x));
  if(!action)return null;
  let ref=custom.slice(action.length),quantity=1;
- if(action==="checkout:"){const parts=ref.split(":");ref=parts[0];quantity=parts.length===2?Number(parts[1]):1;if(parts.length>2||!Number.isInteger(quantity)||quantity<1||quantity>10)return reply("Quantidade inválida.");}
+ if(["checkout:","coupon-submit:"].includes(action)){const parts=ref.split(":");ref=parts[0];quantity=parts.length===2?Number(parts[1]):1;if(parts.length>2||!Number.isInteger(quantity)||quantity<1||quantity>10)return reply("Quantidade inválida.");}
  if(action==="pick:"){ref=String(interaction.data?.values?.[0]||"");}
- const variantRef=["pick:","checkout:","quantity:"].includes(action)?await env.DB.prepare("SELECT product_id FROM variants WHERE id=?").bind(ref).first():null;
+ const variantRef=["pick:","checkout:","quantity:","coupon:","coupon-submit:","uncoupon:"].includes(action)?await env.DB.prepare("SELECT product_id FROM variants WHERE id=?").bind(ref).first():null;
  const productId=variantRef?.product_id||ref;
  const p=await env.DB.prepare("SELECT p.*,s.guild_id,s.owner_id,u.discord_id AS owner_discord FROM products p JOIN stores s ON s.id=p.store_id JOIN users u ON u.id=s.owner_id WHERE p.id=? AND p.status='active'").bind(productId).first();
  const opening=["buy:","pick:"].includes(action);
@@ -36,7 +37,7 @@ export async function cart(interaction,env,ctx){
   const owner=actor===p.owner_discord;
   if(["confirm-sale:","confirm-pix:"].includes(action)){if(!owner)return reply("Somente o dono autorizado da loja pode confirmar a venda.");}
   else if(actor!==buyer&&!(action==="close:"&&owner))return reply("Este carrinho não pertence a você.");
-  if(["checkout:","quantity:"].includes(action)&&chosen&&chosen!==ref)return reply("Variação não pertence ao carrinho.");
+  if(["checkout:","quantity:","coupon:","coupon-submit:","uncoupon:"].includes(action)&&chosen&&chosen!==ref)return reply("Variação não pertence ao carrinho.");
   const orderId="cart:"+privateChannel;
   if(action==="copy-pix:"){
    const order=await env.DB.prepare("SELECT o.id FROM orders o JOIN manual_pix_orders m ON m.order_id=o.id JOIN customers cu ON cu.id=o.customer_id JOIN variants v ON v.id=o.variant_id WHERE o.id=? AND o.store_id=? AND cu.discord_id=? AND v.product_id=? AND o.status='pending' AND m.status='pending'").bind(orderId,p.store_id,buyer,p.id).first();
@@ -91,11 +92,12 @@ export async function cart(interaction,env,ctx){
  const variants=(await env.DB.prepare("SELECT v.*,(SELECT count(*) FROM stock WHERE variant_id=v.id AND status='available') AS available FROM variants v WHERE product_id=?").bind(productId).all()).results;
  const available=variants.filter(v=>v.available>0);
  if(!available.length)return reply("Produto sem estoque.");
+ const couponsReady=await couponTables(env.DB);
  const brand=await checkoutBrand(env,p.store_id);
  const money=cents=>new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(cents/100);
- const cartEmbed=(variant,qty=1)=>({author:{name:brand.name+" • COMPRA PRIVADA"},title:"🛒 "+p.name,description:String(p.description||"Produto digital").slice(0,4000),color:brand.color??(parseInt(String(p.color||"#7C3AED").slice(1),16)||0x7c3aed),fields:[{name:"Produto",value:variant?.name||"Escolha uma opção",inline:true},{name:"Quantidade",value:variant?String(qty):"—",inline:true},{name:"Total",value:variant?money(variant.price_cents*qty):"A definir",inline:true},{name:"Entrega digital",value:"Após confirmação do pagamento."}],...(p.image_url?{thumbnail:{url:p.image_url}}:{}),footer:{text:"01 • Carrinho  →  02 • Pagamento  →  03 • Entrega"}});
+ const cartEmbed=(variant,qty=1,coupon=null)=>({author:{name:brand.name+" • COMPRA PRIVADA"},title:"🛒 "+p.name,description:String(p.description||"Produto digital").slice(0,4000),color:brand.color??(parseInt(String(p.color||"#7C3AED").slice(1),16)||0x7c3aed),fields:[{name:"Produto",value:variant?.name||"Escolha uma opção",inline:true},{name:"Quantidade",value:variant?String(qty):"—",inline:true},...(coupon&&variant?[{name:"Subtotal",value:money(variant.price_cents*qty),inline:true},{name:"Cupom "+coupon.code,value:"−"+money(discountAmount(variant.price_cents*qty,coupon.discount)),inline:true}]:[]),{name:"Total",value:variant?money(variant.price_cents*qty-(coupon?discountAmount(variant.price_cents*qty,coupon.discount):0)):"A definir",inline:true},{name:"Entrega digital",value:"Após confirmação do pagamento."}],...(p.image_url?{thumbnail:{url:p.image_url}}:{}),footer:{text:"01 • Carrinho  →  02 • Pagamento  →  03 • Entrega"}});
  const maxQty=v=>v.infinite_stock?1:Math.min(10,Number(v.available));
- const controls=(variant,qty=1)=>[...(maxQty(variant)>1?[{type:1,components:[{type:3,custom_id:"quantity:"+variant.id,placeholder:"Quantidade: "+qty,options:Array.from({length:maxQty(variant)},(_,j)=>({label:String(j+1)+" unidade(s)",value:String(j+1),description:money(variant.price_cents*(j+1)),default:j+1===qty}))}]}]:[]),{type:1,components:[{type:2,style:3,label:"Comprar",emoji:{name:"🛒"},custom_id:"checkout:"+variant.id+":"+qty},{type:2,style:4,label:"Fechar carrinho",emoji:{name:"✖️"},custom_id:"close:"+p.id}]}];
+ const controls=(variant,qty=1,coupon=null)=>[...(maxQty(variant)>1?[{type:1,components:[{type:3,custom_id:"quantity:"+variant.id,placeholder:"Quantidade: "+qty,options:Array.from({length:maxQty(variant)},(_,j)=>({label:String(j+1)+" unidade(s)",value:String(j+1),description:money(variant.price_cents*(j+1)),default:j+1===qty}))}]}]:[]),{type:1,components:[{type:2,style:3,label:"Comprar",emoji:{name:"🛒"},custom_id:"checkout:"+variant.id+":"+qty},...(couponsReady?[{type:2,style:2,label:coupon?"Remover cupom":"Aplicar cupom",custom_id:(coupon?"uncoupon:":"coupon:")+variant.id}]:[]),{type:2,style:4,label:"Fechar carrinho",emoji:{name:"✖️"},custom_id:"close:"+p.id}]}];
  const publish=async(embed,components=[],payload=null)=>{
   let body={embeds:[embed],components,allowed_mentions:{parse:[]},...(opening?{content:"<@"+buyer+">, seu carrinho foi criado!",allowed_mentions:{parse:[],users:[buyer]}}:{})};
   if(payload){const form=new FormData();body.attachments=[{id:0,filename:"pix.gif"}];body.embeds[0].image={url:"attachment://pix.gif"};form.append("payload_json",JSON.stringify(body));form.append("files[0]",new Blob([qrGif(payload)],{type:"image/gif"}),"pix.gif");body=form;}
@@ -120,12 +122,38 @@ export async function cart(interaction,env,ctx){
  }
  if(action==="choose:"){const selected=available.find(v=>v.id===interaction.data?.values?.[0]);if(!selected)return reply("Variação indisponível.");return publish(cartEmbed(selected),controls(selected));}
 
+ const currentCoupon=async()=>couponsReady?env.DB.prepare("SELECT c.* FROM checkout_coupon_quotes q JOIN coupons c ON c.id=q.coupon_id WHERE q.channel_id=? AND q.store_id=? AND q.buyer_id=? AND c.store_id=q.store_id AND c.product_id=? AND "+validCoupon).bind(privateChannel,p.store_id,buyer,p.id).first():null;
+ if(action==="coupon-submit:"){
+  if(!couponsReady)return reply("Cupons indisponíveis.");
+  const v=available.find(v=>v.id===ref);if(!v||quantity>maxQty(v))return reply("Quantidade indisponível.");
+  const code=String(interaction.data?.components?.flatMap(r=>r.components||[]).find(x=>x.custom_id==="code")?.value||"").trim().toUpperCase();
+  if(!/^[A-Z0-9_-]{2,32}$/.test(code))return reply("Código inválido.");
+  const coupon=await env.DB.prepare("SELECT c.* FROM coupons c WHERE c.store_id=? AND c.product_id=? AND c.code=? AND c.discount<100 AND "+validCoupon).bind(p.store_id,p.id,code).first();
+  if(!coupon||discountAmount(v.price_cents*quantity,coupon.discount)<1)return reply("Cupom inválido, expirado ou sem desconto aplicável.");
+  if(await env.DB.prepare("SELECT id FROM orders WHERE id=?").bind("cart:"+privateChannel).first())return reply("O pagamento já foi gerado.");
+  await env.DB.prepare("INSERT INTO checkout_coupon_quotes(channel_id,store_id,buyer_id,coupon_id) VALUES(?,?,?,?) ON CONFLICT(channel_id) DO UPDATE SET coupon_id=excluded.coupon_id WHERE store_id=excluded.store_id AND buyer_id=excluded.buyer_id").bind(privateChannel,p.store_id,buyer,coupon.id).run();
+  return publish(cartEmbed(v,quantity,coupon),controls(v,quantity,coupon));
+ }
+ if(action==="coupon:"||action==="uncoupon:"){
+  if(!couponsReady)return reply("Cupons ainda não habilitados nesta loja.");
+  const v=available.find(v=>v.id===ref);if(!v)return reply("Variação indisponível.");
+  if(await env.DB.prepare("SELECT id FROM orders WHERE id=?").bind("cart:"+privateChannel).first())return reply("O pagamento já foi gerado.");
+  const qty=Number(interaction.message?.components?.flatMap(r=>r.components||[]).find(x=>String(x.custom_id||"").startsWith("checkout:"))?.custom_id?.split(":")[2]||1);
+  if(!Number.isInteger(qty)||qty<1||qty>maxQty(v)||String(interaction.message?.author?.id)!==String(bot.id))return reply("Carrinho inválido.");
+  if(action==="coupon:"){
+   return {type:9,data:{custom_id:"coupon-submit:"+v.id+":"+qty,title:"Aplicar cupom",components:[{type:1,components:[{type:4,custom_id:"code",label:"Código do cupom",style:1,required:true,min_length:2,max_length:32}]}]}};
+  }
+  await env.DB.prepare("DELETE FROM checkout_coupon_quotes WHERE channel_id=? AND store_id=? AND buyer_id=?").bind(privateChannel,p.store_id,buyer).run();
+  const updated=await call("/channels/"+privateChannel+"/messages/"+interaction.message.id,"PATCH",{embeds:[cartEmbed(v,qty)],components:controls(v,qty),allowed_mentions:{parse:[]}});
+  return reply(updated.ok?"Cupom removido.":"Não foi possível atualizar.");
+ }
  if(action==="quantity:"){
   const v=available.find(v=>v.id===ref),qty=Number(interaction.data?.values?.[0]);
   if(!v||!Number.isInteger(qty)||qty<1||qty>maxQty(v))return reply("Quantidade indisponível.");
   if(await env.DB.prepare("SELECT id FROM orders WHERE id=? AND store_id=?").bind("cart:"+privateChannel,p.store_id).first())return reply("O pagamento já foi gerado.");
   if(String(interaction.message?.author?.id)!==String(bot.id))return reply("Mensagem inválida.");
-  const updated=await call("/channels/"+privateChannel+"/messages/"+interaction.message.id,"PATCH",{embeds:[cartEmbed(v,qty)],components:controls(v,qty),allowed_mentions:{parse:[]}});
+  const coupon=await currentCoupon();
+  const updated=await call("/channels/"+privateChannel+"/messages/"+interaction.message.id,"PATCH",{embeds:[cartEmbed(v,qty,coupon)],components:controls(v,qty,coupon),allowed_mentions:{parse:[]}});
   return reply(updated.ok?"Quantidade atualizada.":"Não foi possível atualizar a quantidade.");
  }
  if(action==="checkout:"){
@@ -141,17 +169,22 @@ export async function cart(interaction,env,ctx){
   if(!pix)return reply("Pix ainda não configurado. O dono precisa cadastrar a chave e o titular.");
   let payload=null;
   const prior=await db.prepare("SELECT status FROM orders WHERE id=? AND store_id=?").bind(orderId,p.store_id).first();if(prior)return reply("Este carrinho já possui um pedido. Confira as mensagens.");
+  const coupon=await currentCoupon();
+  if(couponsReady&&!coupon&&await db.prepare("SELECT channel_id FROM checkout_coupon_quotes WHERE channel_id=? AND store_id=? AND buyer_id=?").bind(privateChannel,p.store_id,buyer).first())return reply("Cupom indisponível. Remova ou substitua o cupom antes de pagar.");
+  const discount=coupon?discountAmount(v.price_cents*quantity,coupon.discount):0;
+  if(coupon&&discount<1)return reply("Cupom sem desconto aplicável.");
   await db.batch([
-   db.prepare("INSERT OR IGNORE INTO orders(id,store_id,customer_id,variant_id,quantity,total_cents,status) SELECT ?,?,?,v.id,?,v.price_cents*?,'pending' FROM variants v JOIN products p ON p.id=v.product_id WHERE v.id=? AND p.store_id=? AND p.status='active' AND (SELECT count(*) FROM stock WHERE variant_id=v.id AND status='available')>=? AND (v.infinite_stock=0 OR ?=1)").bind(orderId,p.store_id,customer.id,quantity,quantity,v.id,p.store_id,quantity,quantity),
+   db.prepare("INSERT OR IGNORE INTO orders(id,store_id,customer_id,variant_id,quantity,total_cents,status) SELECT ?,?,?,v.id,?,v.price_cents*?-?,'pending' FROM variants v JOIN products p ON p.id=v.product_id WHERE v.id=? AND p.store_id=? AND p.status='active' AND (SELECT count(*) FROM stock WHERE variant_id=v.id AND status='available')>=? AND (v.infinite_stock=0 OR ?=1)"+(coupon?" AND EXISTS(SELECT 1 FROM coupons c WHERE c.id=? AND c.store_id=p.store_id AND c.product_id=p.id AND c.discount=? AND "+validCoupon+")": "")).bind(orderId,p.store_id,customer.id,quantity,quantity,discount,v.id,p.store_id,quantity,quantity,...(coupon?[coupon.id,coupon.discount]:[])),
+   ...(coupon?[db.prepare("INSERT OR IGNORE INTO checkout_order_coupons(order_id,coupon_id,subtotal_cents,discount_cents) SELECT id,?,?,? FROM orders WHERE id=? AND store_id=? AND status='pending' AND total_cents=? AND NOT EXISTS(SELECT 1 FROM manual_pix_orders WHERE order_id=orders.id)").bind(coupon.id,v.price_cents*quantity,discount,orderId,p.store_id,v.price_cents*quantity-discount),db.prepare("UPDATE coupons SET uses=uses+1 WHERE id=? AND store_id=? AND EXISTS(SELECT 1 FROM checkout_order_coupons q WHERE q.order_id=? AND q.coupon_id=coupons.id) AND NOT EXISTS(SELECT 1 FROM manual_pix_orders WHERE order_id=?)").bind(coupon.id,p.store_id,orderId,orderId)]:[]),
    db.prepare("INSERT OR IGNORE INTO manual_pix_orders(order_id,store_id,amount_cents) SELECT id,store_id,total_cents FROM orders WHERE id=? AND status='pending' AND NOT EXISTS(SELECT 1 FROM payments WHERE order_id=orders.id)").bind(orderId)
   ]);
   const order=await db.prepare("SELECT id,total_cents,quantity,variant_id FROM orders WHERE id=? AND customer_id=? AND status='pending'").bind(orderId,customer.id).first();
-  if(!order||order.variant_id!==v.id||order.quantity!==quantity)return reply("Estoque indisponível ou outro pagamento já gerado.");
+  if(!order||order.variant_id!==v.id||order.quantity!==quantity||order.total_cents!==v.price_cents*quantity-discount)return reply("Estoque indisponível ou outro pagamento já gerado.");
   if(pix.merchant_city){try{payload=pixPayload({key:pix.pix_key,recipient:pix.recipient,city:pix.merchant_city,cents:order.total_cents});}catch{}}
   if(pix){
    const manual=await db.prepare("SELECT status FROM manual_pix_orders WHERE order_id=?").bind(orderId).first();
    if(!manual||manual.status!=="pending")return reply("Pedido indisponível.");
-   const paymentEmbed={author:{name:brand.name+" • PAGAMENTO"},title:"💠 Pague com Pix",color:0x14b8a6,description:"Pagamento direto ao vendedor • ZYNOX. Confira o destinatário e o valor no banco. Estoque não reservado: confirme a disponibilidade antes de pagar. O dono só deve confirmar após verificar o crédito no extrato.",fields:[{name:"Total a pagar",value:"**"+money(order.total_cents)+"**",inline:true},{name:"Recebimento",value:"Direto na conta do vendedor",inline:true},{name:"Produto",value:p.name.slice(0,256)+" • "+v.name},{name:"Quantidade",value:String(order.quantity),inline:true},{name:payload?"Pix copia e cola":"Chave Pix ("+pix.key_type+")",value:payload||pix.pix_key},{name:"Status",value:"⏳ Aguardando confirmação do pagamento"},{name:"Pedido",value:orderId}],footer:{text:payload?"02 • Pagamento → 03 • Entrega • v8":"Pix por chave • QR indisponível sem cidade cadastrada • v8"}};
+   const paymentEmbed={author:{name:brand.name+" • PAGAMENTO"},title:"💠 Pague com Pix",color:0x14b8a6,description:"Pagamento direto ao vendedor • ZYNOX. Confira o destinatário e o valor no banco. Estoque não reservado: confirme a disponibilidade antes de pagar. O dono só deve confirmar após verificar o crédito no extrato.",fields:[...(coupon?[{name:"Subtotal",value:money(order.total_cents+discount),inline:true},{name:"Desconto",value:"−"+money(discount),inline:true}]:[]),{name:"Total a pagar",value:"**"+money(order.total_cents)+"**",inline:true},{name:"Recebimento",value:"Direto na conta do vendedor",inline:true},{name:"Produto",value:p.name.slice(0,256)+" • "+v.name},{name:"Quantidade",value:String(order.quantity),inline:true},{name:payload?"Pix copia e cola":"Chave Pix ("+pix.key_type+")",value:payload||pix.pix_key},{name:"Status",value:"⏳ Aguardando confirmação do pagamento"},{name:"Pedido",value:orderId}],footer:{text:payload?"02 • Pagamento → 03 • Entrega • v9.1":"Pix por chave • QR indisponível sem cidade cadastrada • v9.1"}};
    return publish(paymentEmbed,[{type:1,components:[{type:2,style:1,label:"Copiar Pix",emoji:{name:"📋"},custom_id:"copy-pix:"+p.id},{type:2,style:3,label:"Confirmar compra (dono)",emoji:{name:"✅"},custom_id:"confirm-sale:"+p.id},{type:2,style:4,label:"Fechar carrinho",emoji:{name:"✖️"},custom_id:"close:"+p.id}]}],payload);
   }
   return reply("Pagamento indisponível.");
