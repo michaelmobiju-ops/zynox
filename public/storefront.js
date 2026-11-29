@@ -12,6 +12,7 @@ function render(){
   if(p.description){const desc=document.createElement("p");desc.textContent=p.description;card.append(desc);}
   const price=document.createElement("b");price.textContent="A partir de "+money(p.starting_price_cents);card.append(price);
   const stock=document.createElement("p");stock.textContent=p.available_units>0?"Disponível":"Indisponível";card.append(stock);
+  if(p.discord_url&&p.available_units>0){const a=document.createElement("a");a.href=p.discord_url;a.target="_blank";a.rel="noopener noreferrer";a.textContent="Comprar pelo Discord";card.append(a);}
   catalog.append(card);
  }
 }
@@ -20,5 +21,5 @@ search.addEventListener("input",render);
  const id=location.pathname.split("/").filter(Boolean).at(-1);
  const response=await fetch("/api/storefront/"+encodeURIComponent(id));
  const data=await response.json();if(!response.ok)throw Error(data.error||"Não foi possível carregar a loja.");
- title.textContent=data.store.name;document.title=data.store.name+" • ZYNOX";products=data.products;render();
+ title.textContent=data.store.name;if(data.store.description){const desc=document.createElement("p");desc.textContent=data.store.description;title.after(desc);}document.title=data.store.name+" • ZYNOX";products=data.products;render();
 }catch(e){title.textContent="Loja indisponível";error.textContent=e.message;}})();

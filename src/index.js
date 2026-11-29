@@ -150,7 +150,7 @@ export default {
       if (path.startsWith("/api/shield/")) return shield(request,env);
       if (path.startsWith("/api/v1/")) return publicApi(request,env);
       if (path.startsWith("/api/storefront/")) return storefront(request,env);
-      if (/^\/loja\/[a-f0-9-]{36}\/?$/i.test(path)) return servePage(request,env,"/storefront.html");
+      if (/^\/loja\/[a-z0-9][a-z0-9-]{2,47}\/?$/i.test(path)) return servePage(request,env,"/storefront.html");
 
       if (path === "/webhooks/payments") return await paymentWebhook(request,env);
 
