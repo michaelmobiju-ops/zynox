@@ -200,11 +200,20 @@ export async function commerce(request,env,storeChannels){
   const locked=await env.DB.prepare("UPDATE products SET status='publishing' WHERE id=? AND store_id=? AND status IN ('draft','active')").bind(p.id,store.id).run();
   if(!locked.meta.changes)return fail("Publicação em andamento ou requer revisão.",409);
   let response;
-  try{response=await call("/channels/"+p.channel_id+"/messages"+(p.message_id?"/"+p.message_id:""),{method:p.message_id?"PATCH":"POST",body:JSON.stringify({...payload,...(!p.message_id?{nonce:p.id.replaceAll("-","").slice(0,25),enforce_nonce:true}:{})})});}catch{return fail("Resultado incerto; confira o Discord antes de repetir.",502);}
+  let restored=false;
+  try{
+   const base="/channels/"+p.channel_id+"/messages";
+   response=await call(base+(p.message_id?"/"+p.message_id:""),{method:p.message_id?"PATCH":"POST",body:JSON.stringify({...payload,...(!p.message_id?{nonce:p.id.replaceAll("-","").slice(0,25),enforce_nonce:true}:{})})});
+   if(p.message_id&&response.status===404){
+    const details=await response.clone().json().catch(()=>({}));
+    // Only Discord's explicit Unknown Message error permits recovery, not missing access or channel.
+    if(details.code===10008){response=await call(base,{method:"POST",body:JSON.stringify({...payload,nonce:("r"+p.message_id).slice(0,25),enforce_nonce:true})});restored=response.ok;}
+   }
+  }catch{await env.DB.prepare("UPDATE products SET status=? WHERE id=? AND store_id=? AND status='publishing'").bind(p.status,p.id,store.id).run();return fail("Resultado incerto; confira o Discord antes de repetir.",502);}
   if(!response.ok){await env.DB.prepare("UPDATE products SET status=? WHERE id=?").bind(p.status,p.id).run();const details=await response.json().catch(()=>({}));return fail("Discord recusou a publicação (HTTP "+response.status+(Number.isInteger(details.code)?" · código "+details.code:"")+").",502);}
   const message=await response.json();
   await env.DB.prepare("UPDATE products SET message_id=?,status='active' WHERE id=? AND store_id=?").bind(message.id,p.id,store.id).run();
-  return json({success:true,message_id:message.id});
+  return json({success:true,message_id:message.id,restored});
  }
  if(path==="/api/commerce/analytics"&&request.method==="GET"){
   const days=Number(url.searchParams.get("days")||30);
