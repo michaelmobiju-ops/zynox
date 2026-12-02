@@ -360,3 +360,16 @@ END;
 CREATE TRIGGER IF NOT EXISTS reward_stock_protect BEFORE UPDATE OF status ON stock
 WHEN OLD.status='reserved' AND NEW.status NOT IN ('reserved','sold') AND EXISTS(SELECT 1 FROM reward_redemptions WHERE stock_id=OLD.id AND status='pending')
 BEGIN SELECT RAISE(ABORT,'reward_stock_reserved'); END;
+
+CREATE TABLE IF NOT EXISTS crm_profiles (
+ store_id TEXT NOT NULL REFERENCES stores(id),
+ customer_id TEXT NOT NULL REFERENCES customers(id),
+ tags_json TEXT NOT NULL DEFAULT '[]',
+ notes TEXT NOT NULL DEFAULT '',
+ updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(store_id,customer_id)
+);
+CREATE INDEX IF NOT EXISTS crm_orders_customer ON orders(store_id,customer_id,status,paid_at);
+CREATE TRIGGER IF NOT EXISTS crm_profile_store_guard BEFORE INSERT ON crm_profiles
+WHEN NOT EXISTS(SELECT 1 FROM customers WHERE id=NEW.customer_id AND store_id=NEW.store_id)
+BEGIN SELECT RAISE(ABORT,'crm_customer_scope'); END;

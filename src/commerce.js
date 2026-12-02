@@ -1,3 +1,4 @@
+import {crmApi} from "./crm.js";
 import {rewardsApi} from "./rewards.js";
 import {couponAnalytics} from "./coupon-analytics.js";
 import {deliveryCenter} from "./delivery-center.js";
@@ -19,6 +20,7 @@ export async function commerce(request,env,storeChannels){
  if(!store)return fail("Loja não encontrada.",404);
  const call=(p,opts={})=>fetch("https://discord.com/api/v10"+p,{...opts,headers:{Authorization:"Bot "+env.DISCORD_BOT_TOKEN,"Content-Type":"application/json"},signal:AbortSignal.timeout(8000)});
  const list=async(sql,...args)=>(await env.DB.prepare(sql).bind(...args).all()).results;
+ if(path==="/api/commerce/crm"||path.startsWith("/api/commerce/crm/"))return crmApi(request,env,store,body);
  if(path==="/api/commerce/rewards"||path.startsWith("/api/commerce/rewards/"))return rewardsApi(request,env,store,body);
  if(path==="/api/commerce/deliveries"||path==="/api/commerce/deliveries/retry")return deliveryCenter(request,env,store,body);
  if(path==="/api/commerce/ticket-panels"){

@@ -13,7 +13,7 @@ const pageNames = {
   sales: "Vendas",
   deliveries: "Central de entregas",
   coupons: "Cupons e ofertas",
-  customers: "Clientes",
+  customers: "ZYNOX CRM",
   rewards: "ZYNOX Rewards",
   tickets: "Tickets",
   payments: "Pagamentos",
@@ -900,6 +900,7 @@ function navigate(page) {
   if(page==="monitor"){renderMonitor(main);return;}
   if(page==="deliveries"){renderDeliveryCenter(main);return;}
   if(page==="rewards"){renderRewards(main);return;}
+  if(page==="customers"){renderCRM(main);return;}
 
   if (page === "control") {
     renderControl();
@@ -1643,4 +1644,45 @@ function renderRewards(main){
   }catch(e){status.textContent="Rewards indisponível: "+e.message;}
  }
  load();
+}
+
+function renderCRM(main){
+ const id=ZYNOX.store?.id;if(!id)return;
+ const box=panel("ZYNOX CRM","Organize os clientes, acompanhe compras e identifique oportunidades.");
+ const stats=node("div",undefined,"control-grid"),status=node("p","Carregando..."),list=node("div"),detail=node("div"),pager=node("div");
+ status.setAttribute("role","status");
+ const search=input("Nome, ID Discord ou tag"),segment=select([["all","Todos"],["new","Sem compras confirmadas"],["single","Uma compra"],["recurring","Recorrentes"],["recent","Compraram nos últimos 30 dias"],["inactive","Sem compra há mais de 30 dias"]]);
+ let page=0,version=0;
+ async function openProfile(customer){
+  detail.replaceChildren(node("p","Carregando perfil..."));
+  try{
+   const d=await api("/api/commerce/crm/profile?store="+encodeURIComponent(id)+"&customer="+encodeURIComponent(customer.id));if(!detail.isConnected)return;
+   detail.replaceChildren();
+   const c=node("article",undefined,"control-item");
+   const tags=input("Tags separadas por vírgula");tags.value=JSON.parse(d.profile?.tags_json||"[]").join(", ");
+   const notes=node("textarea");notes.className="control-input";notes.rows=4;notes.maxLength=2000;notes.value=d.profile?.notes||"";
+   c.append(node("h3",d.customer.username||"Cliente"),node("p","Discord: "+d.customer.discord_id),node("p","Compras confirmadas: "+d.customer.purchases+" · Total: "+money(d.customer.spent_cents)),node("p","Última compra: "+(d.customer.last_paid?formatDate(d.customer.last_paid):"Nenhuma")),field("Tags comerciais",tags),field("Observações internas (não inclua dados sensíveis)",notes),button("Salvar perfil",async()=>{await api("/api/commerce/crm/profile",{store_id:id,customer_id:customer.id,tags:tags.value.split(",").map(x=>x.trim()).filter(Boolean),notes:notes.value});toast("Perfil salvo.",true);await load();}),button("Fechar perfil",()=>detail.replaceChildren()));
+   c.append(node("h3","Últimos 100 pedidos"));
+   for(const o of d.orders)c.append(node("p",o.product_name+" · "+money(o.total_cents)+" · "+o.status+" · "+formatDate(o.created_at)));
+   if(!d.orders.length)c.append(node("p","Nenhum pedido."));
+   detail.append(c);
+  }catch(e){detail.replaceChildren(node("p",e.message));}
+ }
+ async function load(){
+  const seq=++version;status.textContent="Consultando clientes...";
+  try{
+   const d=await api("/api/commerce/crm?store="+encodeURIComponent(id)+"&q="+encodeURIComponent(search.value.trim())+"&segment="+encodeURIComponent(segment.value)+"&page="+page);
+   if(seq!==version||!box.isConnected)return;
+   stats.replaceChildren();list.replaceChildren();pager.replaceChildren();
+   for(const [label,value] of [["Clientes",d.stats.customers],["Recorrentes",d.stats.recurring],["Inativos",d.stats.inactive],["Receita bruta confirmada",money(d.stats.revenue_cents)]]){const c=node("div",undefined,"control-stat");c.append(node("p",label),node("h2",String(value)));stats.append(c);}
+   status.textContent=d.total+" clientes encontrados.";
+   for(const r of d.rows){const c=node("article",undefined,"control-item");c.append(node("h3",r.username||"Cliente"),node("p",r.purchases+" compras · "+money(r.spent_cents)),node("p",JSON.parse(r.tags_json||"[]").join(" · ")||"Sem tags"),button("Abrir perfil",()=>openProfile(r)));list.append(c);}
+   if(!d.rows.length)list.append(node("p","Nenhum cliente encontrado."));
+   if(page>0)pager.append(button("Anterior",()=>{page--;return load();}));
+   if((page+1)*50<d.total)pager.append(button("Próxima",()=>{page++;return load();}));
+  }catch(e){if(seq===version)status.textContent=e.message;}
+ }
+ const refresh=()=>{page=0;detail.replaceChildren();return load();};
+ segment.addEventListener("change",refresh);search.addEventListener("change",refresh);
+ box.append(stats,field("Buscar clientes",search),field("Segmento",segment),button("Pesquisar",refresh),status,detail,list,pager);main.append(box);load();
 }
