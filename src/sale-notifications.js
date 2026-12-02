@@ -16,6 +16,31 @@ export async function announceSale(env,orderId){
   };
   const embed=templates[row.template]||templates.classic;
   if(row.image_url)embed.image={url:row.image_url};
-  const response=await fetch("https://discord.com/api/v10/channels/"+encodeURIComponent(row.channel_id)+"/messages",{method:"POST",headers:{Authorization:"Bot "+botToken,"Content-Type":"application/json"},body:JSON.stringify({embeds:[embed],allowed_mentions:{parse:[]}}),signal:AbortSignal.timeout(8000)});
-  return response.ok;
+  return sendSaleNotification(row,botToken,embed);
+}
+
+// Discord deduplicates enforced nonces for the same author within a short window.
+export async function sendSaleNotification(row,token,embed,{request=fetch,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(String(row.store_id)+":"+String(row.id)));
+  const nonce=Array.from(new Uint8Array(digest).slice(0,12),b=>b.toString(16).padStart(2,"0")).join("");
+  const url="https://discord.com/api/v10/channels/"+encodeURIComponent(row.channel_id)+"/messages";
+  const body=JSON.stringify({embeds:[embed],allowed_mentions:{parse:[]},nonce,enforce_nonce:true});
+  for(let attempt=1;attempt<=3;attempt++){
+    let delay=250*2**(attempt-1);
+    try{
+      const response=await request(url,{method:"POST",headers:{Authorization:"Bot "+token,"Content-Type":"application/json"},body,signal:AbortSignal.timeout(2500)});
+      if(response.ok)return true;
+      console.warn("sale_notification_failed",{order_id:row.id,attempt,status:response.status});
+      if(response.status===429){
+        const data=await response.json().catch(()=>({}));
+        const seconds=Number(data.retry_after??response.headers.get("Retry-After")??1);
+        if(!Number.isFinite(seconds)||seconds<0||seconds>2)return false;
+        delay=Math.max(delay,Math.ceil(seconds*1000));
+      }else if(response.status<500||response.status>=600)return false;
+    }catch{
+      console.warn("sale_notification_network_error",{order_id:row.id,attempt});
+    }
+    if(attempt<3)await sleep(delay);
+  }
+  return false;
 }
