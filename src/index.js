@@ -1,3 +1,4 @@
+import {checkServices,recordHealth} from "./monitor.js";
 import {storefront} from "./storefront.js";
 import {customBots} from "./custom-bots.js";
 import {ticketInteraction} from "./ticket-panels.js";
@@ -126,11 +127,19 @@ async function storeChannels(request,env) {
 }
 
 export default {
+  async scheduled(controller,env,ctx){ctx.waitUntil(recordHealth(env));},
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
 
     try {
+
+      if(path==="/api/owner/monitor"){
+        if(request.method!=="GET")return json({error:"Método não permitido."},405);
+        const user=await getSession(request,env);
+        if(!user||user.role!=="owner")return json({error:"Acesso exclusivo do DONO."},403);
+        return json(await checkServices(env));
+      }
 
       if (path.startsWith("/api/storefront/")) return storefront(request,env);
       if (/^\/loja\/[a-f0-9-]{36}\/?$/i.test(path)) return servePage(request,env,"/storefront.html");
