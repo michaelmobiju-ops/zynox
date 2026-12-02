@@ -1,3 +1,4 @@
+import {recoverPaidOrders} from "./delivery-recovery.js";
 import {checkServices,recordHealth} from "./monitor.js";
 import {storefront} from "./storefront.js";
 import {customBots} from "./custom-bots.js";
@@ -127,7 +128,7 @@ async function storeChannels(request,env) {
 }
 
 export default {
-  async scheduled(controller,env,ctx){ctx.waitUntil(recordHealth(env));},
+  async scheduled(controller,env,ctx){ctx.waitUntil(recordHealth(env));ctx.waitUntil(recoverPaidOrders(env));},
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
