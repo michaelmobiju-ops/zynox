@@ -27,6 +27,7 @@ export async function deliver(env,orderId){
   const dm=await fetch("https://discord.com/api/v10/users/@me/channels",{method:"POST",headers,body:JSON.stringify({recipient_id:order.discord_id}),signal:AbortSignal.timeout(8000)});
   if(!dm.ok){await release();return "pending";}
   const channel=await dm.json();
+  if(!channel.id){await release();return "pending";}
   const sent=await fetch("https://discord.com/api/v10/channels/"+channel.id+"/messages",{method:"POST",headers,body:JSON.stringify({content:"Pagamento confirmado!\nProduto: "+order.product_name+" — "+order.variant_name+"\nSua key: "+value,nonce,enforce_nonce:true,allowed_mentions:{parse:[]}}),signal:AbortSignal.timeout(8000)});
   if(!sent.ok){if(sent.status<500)await release();return "pending";}
   const batch=[];
