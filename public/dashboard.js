@@ -1652,21 +1652,28 @@ function renderCRM(main){
  const stats=node("div",undefined,"control-grid"),status=node("p","Carregando..."),list=node("div"),detail=node("div"),pager=node("div");
  status.setAttribute("role","status");
  const search=input("Nome, ID Discord ou tag"),segment=select([["all","Todos"],["new","Sem compras confirmadas"],["single","Uma compra"],["recurring","Recorrentes"],["recent","Compraram nos últimos 30 dias"],["inactive","Sem compra há mais de 30 dias"]]);
- let page=0,version=0;
+ let page=0,version=0,profileVersion=0;
  async function openProfile(customer){
+  const seq=++profileVersion;
   detail.replaceChildren(node("p","Carregando perfil..."));
   try{
-   const d=await api("/api/commerce/crm/profile?store="+encodeURIComponent(id)+"&customer="+encodeURIComponent(customer.id));if(!detail.isConnected)return;
+   const d=await api("/api/commerce/crm/profile?store="+encodeURIComponent(id)+"&customer="+encodeURIComponent(customer.id));if(!detail.isConnected||seq!==profileVersion)return;
    detail.replaceChildren();
    const c=node("article",undefined,"control-item");
    const tags=input("Tags separadas por vírgula");tags.value=JSON.parse(d.profile?.tags_json||"[]").join(", ");
    const notes=node("textarea");notes.className="control-input";notes.rows=4;notes.maxLength=2000;notes.value=d.profile?.notes||"";
-   c.append(node("h3",d.customer.username||"Cliente"),node("p","Discord: "+d.customer.discord_id),node("p","Compras confirmadas: "+d.customer.purchases+" · Total: "+money(d.customer.spent_cents)),node("p","Última compra: "+(d.customer.last_paid?formatDate(d.customer.last_paid):"Nenhuma")),field("Tags comerciais",tags),field("Observações internas (não inclua dados sensíveis)",notes),button("Salvar perfil",async()=>{await api("/api/commerce/crm/profile",{store_id:id,customer_id:customer.id,tags:tags.value.split(",").map(x=>x.trim()).filter(Boolean),notes:notes.value});toast("Perfil salvo.",true);await load();}),button("Fechar perfil",()=>detail.replaceChildren()));
+   c.append(node("h3",d.customer.username||"Cliente"),node("p","Discord: "+d.customer.discord_id),node("p","Compras confirmadas: "+d.customer.purchases+" · Total: "+money(d.customer.spent_cents)),node("p","Última compra: "+(d.customer.last_paid?formatDate(d.customer.last_paid):"Nenhuma")),field("Tags comerciais",tags),field("Observações internas (não inclua dados sensíveis)",notes),button("Salvar perfil",async()=>{await api("/api/commerce/crm/profile",{store_id:id,customer_id:customer.id,tags:tags.value.split(",").map(x=>x.trim()).filter(Boolean),notes:notes.value});toast("Perfil salvo.",true);await load();}),button("Fechar perfil",()=>{profileVersion++;detail.replaceChildren();}));
    c.append(node("h3","Últimos 100 pedidos"));
    for(const o of d.orders)c.append(node("p",o.product_name+" · "+money(o.total_cents)+" · "+o.status+" · "+formatDate(o.created_at)));
    if(!d.orders.length)c.append(node("p","Nenhum pedido."));
+   c.append(node("h3","Fidelidade"),node("p","Saldo: "+d.points.balance+" · Acumulados: "+d.points.earned+" · Nível: "+(d.level||"Desativado")));
+   for(const [label,rows,format] of [
+    ["Resgates",d.rewards,r=>r.reward_name+" · "+r.cost+" pontos · "+r.status+" · "+formatDate(r.created_at)],
+    ["Cupons utilizados",d.coupons,r=>r.code+" · "+money(r.discount_cents)+" · "+(r.released_at?"Devolvido":r.status)+" · "+formatDate(r.created_at)],
+    ["Tickets",d.tickets,r=>(r.subject||"Atendimento")+" · "+r.status+" · "+formatDate(r.created_at)]
+   ]){c.append(node("h3",label+" (até 100)"));for(const r of rows)c.append(node("p",format(r)));if(!rows.length)c.append(node("p","Nenhum registro."));}
    detail.append(c);
-  }catch(e){detail.replaceChildren(node("p",e.message));}
+  }catch(e){if(seq===profileVersion)detail.replaceChildren(node("p",e.message));}
  }
  async function load(){
   const seq=++version;status.textContent="Consultando clientes...";
@@ -1682,7 +1689,7 @@ function renderCRM(main){
    if((page+1)*50<d.total)pager.append(button("Próxima",()=>{page++;return load();}));
   }catch(e){if(seq===version)status.textContent=e.message;}
  }
- const refresh=()=>{page=0;detail.replaceChildren();return load();};
+ const refresh=()=>{page=0;profileVersion++;detail.replaceChildren();return load();};
  segment.addEventListener("change",refresh);search.addEventListener("change",refresh);
- box.append(stats,field("Buscar clientes",search),field("Segmento",segment),button("Pesquisar",refresh),status,detail,list,pager);main.append(box);load();
+ box.append(stats,field("Buscar clientes",search),field("Segmento",segment),button("Pesquisar",refresh),button("Exportar clientes filtrados (CSV)",async()=>{const res=await fetch("/api/commerce/crm/export?store="+encodeURIComponent(id)+"&q="+encodeURIComponent(search.value.trim())+"&segment="+encodeURIComponent(segment.value),{credentials:"same-origin",cache:"no-store"});if(!res.ok){const e=await res.json();throw Error(e.error||"Exportação indisponível.");}const url=URL.createObjectURL(await res.blob());const a=node("a");a.href=url;a.download="zynox-clientes.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}),status,detail,list,pager);main.append(box);load();
 }
