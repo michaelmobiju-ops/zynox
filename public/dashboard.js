@@ -1213,16 +1213,16 @@ function navigate(page) {
           if(stores.value!==id||!history.isConnected)return;
           const s=h.stats;
           historyStatus.textContent="Indicadores acumulados · últimos 100 registros abaixo.";
-          history.append(metrics([["Reservas com cupom",s.reservations],["Compras confirmadas",s.paid],["Descontos confirmados",money(s.discount_cents)],["Receita bruta confirmada",money(s.revenue_cents)]]));
+          history.append(metrics([["Reservas com cupom",s.reservations],["Usos devolvidos",s.released],["Compras confirmadas",s.paid],["Descontos confirmados",money(s.discount_cents)],["Receita bruta confirmada",money(s.revenue_cents)]]));
           const searchHistory=input("Buscar cupom, pedido, cliente ou produto"),statusFilter=select([["","Todos"],["pending","Pendente"],["paid","Pago"],["delivering","Em envio"],["delivered","Entregue"],["expired","Expirado"],["cancelled","Cancelado"]]),items=node("div");
           historyRows.replaceChildren();history.append(field("Buscar no histórico",searchHistory),field("Status do pedido",statusFilter),items);
           const renderHistory=()=>{items.replaceChildren();const q=searchHistory.value.trim().toLowerCase();const matches=h.rows.filter(r=>(!statusFilter.value||r.status===statusFilter.value)&&(!q||[r.code,r.order_id,r.username,r.product_name].some(x=>String(x||"").toLowerCase().includes(q))));
-          for(const r of matches)items.append(card(r.code,"Produto: "+r.product_name,"Cliente: "+(r.username||"—"),"Desconto: "+money(r.discount_cents),"Total: "+money(r.total_cents),"Status: "+(labels[r.status]||r.status),"Pedido: "+r.order_id,"Data: "+formatDate(r.created_at)));
+          for(const r of matches)items.append(card(r.code,"Produto: "+r.product_name,"Cliente: "+(r.username||"—"),"Desconto: "+money(r.discount_cents),"Total: "+money(r.total_cents),"Status: "+(labels[r.status]||r.status),"Pedido: "+r.order_id,"Data: "+formatDate(r.created_at),"Utilização: "+(r.released_at?"Devolvida":"Registrada")));
           if(!matches.length)items.append(node("p","Nenhuma utilização encontrada."));};
           searchHistory.addEventListener("input",renderHistory);statusFilter.addEventListener("change",renderHistory);renderHistory();
         }catch(e){historyStatus.textContent="Histórico indisponível: "+e.message;}
 
-        list.append(node("p","Cupons são aplicados antes de gerar o Pix no Discord, após a atualização do banco. Cada reserva com cupom consome uma utilização."));
+        list.append(node("p","Cupons são aplicados antes de gerar o Pix no Discord, após a atualização do banco. Reservas expiradas sem registro de pagamento devolvem a utilização após a verificação automática."));
       }else{
         const announcements=node("div"),editor=node("div");
         const channels=await api("/api/store/channels?store="+encodeURIComponent(id));
