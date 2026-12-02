@@ -14,6 +14,7 @@ const pageNames = {
   deliveries: "Central de entregas",
   coupons: "Cupons e ofertas",
   customers: "Clientes",
+  rewards: "ZYNOX Rewards",
   tickets: "Tickets",
   payments: "Pagamentos",
   gateways: "Gateways e bancos",
@@ -898,6 +899,7 @@ function navigate(page) {
 
   if(page==="monitor"){renderMonitor(main);return;}
   if(page==="deliveries"){renderDeliveryCenter(main);return;}
+  if(page==="rewards"){renderRewards(main);return;}
 
   if (page === "control") {
     renderControl();
@@ -1611,4 +1613,32 @@ function renderDeliveryCenter(main){
  }
  filter.addEventListener("change",render);search.addEventListener("input",render);refresh.addEventListener("click",load);
  box.append(metrics,refresh,status,field("Status",filter),field("Pesquisar",search),results);main.append(box);load();
+}
+
+function renderRewards(main){
+ const id=ZYNOX.store?.id;if(!id)return;
+ const box=panel("ZYNOX Rewards","Programa de fidelidade da loja. Pontos promocionais não sacáveis.");
+ const status=node("p","Carregando...");status.setAttribute("role","status");
+ const content=node("div");box.append(status,content);main.append(box);
+ const post=(path,body)=>api("/api/commerce/rewards/"+path,{store_id:id,...body});
+ async function load(){
+  try{
+   const d=await api("/api/commerce/rewards?store="+encodeURIComponent(id));if(!box.isConnected)return;
+   content.replaceChildren();status.textContent="Dados atualizados.";
+   const enabled=node("input");enabled.type="checkbox";enabled.checked=Boolean(d.settings?.enabled);
+   const rate=input("Pontos por real","number");rate.value=d.settings?.points_per_real||1;rate.min="1";rate.max="100";
+   const vip=input("Pontos acumulados para VIP","number");vip.value=d.settings?.vip_threshold||1000;vip.min="1";
+   content.append(node("h3","Configurações"),field("Ativar fidelidade",enabled),field("Pontos por R$ 1",rate),field("Meta VIP",vip),button("Salvar",async()=>{await post("settings",{enabled:enabled.checked,points_per_real:Number(rate.value),vip_threshold:Number(vip.value)});await load();}));
+   const name=input("Nome da recompensa"),cost=input("Custo em pontos","number");cost.min="1";
+   content.append(node("h3","Recompensas"),field("Nome",name),field("Custo",cost),button("Adicionar recompensa",async()=>{await post("catalog",{name:name.value,cost:Number(cost.value)});await load();}));
+   for(const r of d.catalog){const c=node("article",undefined,"control-item");c.append(node("h3",r.name),node("p",r.cost+" pontos · "+(r.active?"Ativa":"Inativa")),button(r.active?"Desativar":"Ativar",async()=>{await post("toggle",{reward_id:r.id,active:!r.active});await load();}));content.append(c);}
+   content.append(node("h3","Ranking e níveis"));
+   for(const r of d.ranking){const threshold=d.settings?.vip_threshold||1000;content.append(node("p",(r.username||"Cliente")+" · "+r.balance+" pontos disponíveis · "+(r.earned>=threshold?"VIP":r.earned>=Math.ceil(threshold/2)?"Prata":"Bronze")));}
+   content.append(node("h3","Resgates"),node("p","Entregue a recompensa ao comprador antes de marcar como concluída."));
+   for(const r of d.redemptions){const c=node("article",undefined,"control-item");c.append(node("h3",r.reward_name),node("p",(r.username||"Cliente")+" · "+r.cost+" pontos · "+(r.status==="fulfilled"?"Concluído":"Pendente")));if(r.status==="pending")c.append(button("Marcar entregue",async()=>{if(await confirmInApp("Confirma que entregou a recompensa?")){await post("fulfill",{redemption_id:r.id});await load();}}));content.append(c);}
+   content.append(node("h3","Histórico de pontos"));
+   for(const r of d.history)content.append(node("p",(r.username||"Cliente")+" · "+(r.points>0?"+":"")+r.points+" · "+(r.kind==="purchase"?"Compra":"Resgate")+" · "+formatDate(r.created_at)));
+  }catch(e){status.textContent="Rewards indisponível: "+e.message;}
+ }
+ load();
 }
