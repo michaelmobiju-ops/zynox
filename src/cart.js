@@ -33,9 +33,9 @@ export async function cart(interaction,env){
   const customer=await env.DB.prepare("SELECT id FROM customers WHERE store_id=? AND discord_id=?").bind(p.store_id,discordId).first();
   const orderId="discord:"+interaction.id;
   const db=env.DB;
-  const coupon=isCoupon?await db.prepare("SELECT id,discount FROM coupons WHERE store_id=? AND product_id=? AND code=? AND active=1 AND discount BETWEEN 1 AND 99 AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND (max_uses IS NULL OR coalesce(uses,0)<max_uses)").bind(p.store_id,p.id,code).first():null;
+  const coupon=isCoupon?await db.prepare("SELECT id,discount,fixed_cents FROM coupons WHERE store_id=? AND (product_id=? OR all_products=1) AND code=? AND active=1 AND (fixed_cents IS NOT NULL OR discount BETWEEN 1 AND 99) AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND (max_uses IS NULL OR coalesce(uses,0)<max_uses)").bind(p.store_id,p.id,code).first():null;
   if(isCoupon&&!coupon)return reply("Cupom inválido, expirado ou sem usos disponíveis.");
-  const discount=coupon?Math.min(v.price_cents-1,Math.floor(v.price_cents*coupon.discount/100)):0;
+  const discount=coupon?Math.min(v.price_cents-1,(coupon.fixed_cents??Math.floor(v.price_cents*coupon.discount/100))):0;
   if(isCoupon&&discount<=0)return reply("Cupom não aplicável a este valor.");
   try{await db.batch([
    db.prepare("INSERT OR IGNORE INTO orders(id,store_id,customer_id,variant_id,quantity,total_cents,status) SELECT ?,?,?,v.id,1,v.price_cents,'pending' FROM variants v JOIN products p ON p.id=v.product_id WHERE v.id=? AND p.store_id=? AND p.status='active' AND EXISTS(SELECT 1 FROM stock WHERE variant_id=v.id AND status='available')").bind(orderId,p.store_id,customer.id,v.id,p.store_id),

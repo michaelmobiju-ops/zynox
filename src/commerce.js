@@ -326,14 +326,18 @@ export async function commerce(request,env,storeChannels){
  }
  if(path==="/api/commerce/coupons"&&request.method==="POST"){
   const code=String(body.code||"").trim().toUpperCase(),discount=Number(body.discount),productId=String(body.product_id||"");
+  const fixed=body.fixed_cents==null?null:Number(body.fixed_cents),allProducts=body.all_products===true;
+  const perCustomer=body.per_customer_limit==null||body.per_customer_limit===""?null:Number(body.per_customer_limit);
+  if(fixed!==null&&(!Number.isSafeInteger(fixed)||fixed<1||fixed>100000000))return fail("Desconto em reais inválido.");
+  if(perCustomer!==null&&(!Number.isSafeInteger(perCustomer)||perCustomer<1||perCustomer>1000000))return fail("Limite por cliente inválido.");
   const maxUses=body.max_uses==null||body.max_uses===""?null:Number(body.max_uses);
   const expiry=body.expires_at==null||body.expires_at===""?null:Date.parse(body.expires_at);
-  if(!/^[A-Z0-9_-]{2,32}$/.test(code)||!Number.isInteger(discount)||discount<1||discount>99||!productId)return fail("Selecione um produto e informe um desconto de 1 a 99%.");
+  if(!/^[A-Z0-9_-]{2,32}$/.test(code)||(fixed===null&&(!Number.isInteger(discount)||discount<1||discount>99))||(!allProducts&&!productId))return fail("Selecione um produto e informe um desconto de 1 a 99%.");
   if(maxUses!==null&&(!Number.isSafeInteger(maxUses)||maxUses<1||maxUses>1000000))return fail("Limite de usos inválido.");
   if(expiry!==null&&(!Number.isFinite(expiry)||expiry<=Date.now()))return fail("Informe uma validade futura.");
-  const product=await env.DB.prepare("SELECT id FROM products WHERE id=? AND store_id=? AND status!='archived'").bind(productId,store.id).first();
+  const product=allProducts?true:await env.DB.prepare("SELECT id FROM products WHERE id=? AND store_id=? AND status!='archived'").bind(productId,store.id).first();
   if(!product)return fail("Produto não encontrado nesta loja.",404);
-  const result=await env.DB.prepare("INSERT INTO coupons(id,store_id,product_id,code,discount,max_uses,expires_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(store_id,code) DO NOTHING").bind(crypto.randomUUID(),store.id,productId,code,discount,maxUses,expiry===null?null:new Date(expiry).toISOString()).run();
+  const result=await env.DB.prepare("INSERT INTO coupons(id,store_id,product_id,code,discount,max_uses,expires_at,fixed_cents,per_customer_limit,all_products) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(store_id,code) DO NOTHING").bind(crypto.randomUUID(),store.id,allProducts?null:productId,code,fixed===null?discount:1,maxUses,expiry===null?null:new Date(expiry).toISOString(),fixed,perCustomer,allProducts?1:0).run();
   return result.meta.changes?json({success:true}):fail("Cupom já existe.",409);
  }
  return fail("Funcionalidade indisponível.",404);

@@ -1187,21 +1187,21 @@ function navigate(page) {
         const active=products.products.filter(p=>p.status!=="archived");
         list.append(node("h3","Escolha um produto para aplicar desconto"),chooser,form);
         if(!active.length){chooser.append(node("p","Cadastre um produto primeiro."));return;}
-        const productSelect=select([["","Selecione um produto"],...active.map(p=>[p.id,p.name])]);
+        const productSelect=select([["","Selecione um produto"],["*","Todos os produtos"],...active.map(p=>[p.id,p.name])]);
         const showForm=()=>{
           form.replaceChildren();
           if(!productSelect.value)return;
-          const p=active.find(x=>x.id===productSelect.value);
-          const code=input("Ex.: PROMO10"),discount=input("Desconto %","number");discount.min="1";discount.max="99";
+          const p=active.find(x=>x.id===productSelect.value)||{id:"*",name:"todos os produtos"};
+          const code=input("Ex.: PROMO10"),discount=input("Valor do desconto","number"),kind=select([["percent","Percentual (%)"],["fixed","Valor fixo (R$)"]]);discount.min="0.01";discount.step="0.01";const perCustomer=input("Sem limite","number");perCustomer.min="1";perCustomer.step="1";
           const limit=input("Sem limite","number");limit.min="1";limit.max="1000000";const expires=input("Sem validade","datetime-local");
-          form.append(node("h3","Criar cupom para "+p.name),field("Código do cupom",code),field("Desconto (%)",discount),field("Limite de usos (opcional)",limit),field("Validade (opcional, horário local)",expires),button("Criar cupom",async()=>{await api("/api/commerce/coupons",{store_id:id,product_id:p.id,code:code.value,discount:Number(discount.value),max_uses:limit.value||null,expires_at:expires.value?new Date(expires.value).toISOString():null});await load();}));
+          form.append(node("h3","Criar cupom para "+p.name),field("Código do cupom",code),field("Tipo de desconto",kind),field("Valor do desconto",discount),field("Limite por cliente (opcional)",perCustomer),field("Limite de usos (opcional)",limit),field("Validade (opcional, horário local)",expires),button("Criar cupom",async()=>{await api("/api/commerce/coupons",{store_id:id,product_id:p.id==="*"?null:p.id,all_products:p.id==="*",code:code.value,discount:kind.value==="percent"?Number(discount.value):1,fixed_cents:kind.value==="fixed"?Math.round(Number(discount.value)*100):null,per_customer_limit:perCustomer.value||null,max_uses:limit.value||null,expires_at:expires.value?new Date(expires.value).toISOString():null});await load();}));
         };
         productSelect.addEventListener("change",showForm);
         chooser.append(field("Produto",productSelect));
         list.append(node("h3","Cupons cadastrados"));
         for(const c of d.coupons){
           const p=active.find(x=>x.id===c.product_id);
-          const couponCard=card(c.code,"Produto: "+(p?.name||"Cupom antigo sem produto definido"),"Desconto: "+c.discount+"%","Status: "+(c.active?"Ativo":"Inativo"),"Usos: "+c.uses+" / "+(c.max_uses??"Ilimitado"),"Validade: "+(c.expires_at?formatDate(c.expires_at):"Sem validade"));
+          const couponCard=card(c.code,"Produto: "+(c.all_products?"Todos os produtos":p?.name||"Cupom antigo sem produto definido"),"Desconto: "+(c.fixed_cents!=null?money(c.fixed_cents):c.discount+"%"),"Limite por cliente: "+(c.per_customer_limit??"Ilimitado"),"Status: "+(c.active?"Ativo":"Inativo"),"Usos: "+c.uses+" / "+(c.max_uses??"Ilimitado"),"Validade: "+(c.expires_at?formatDate(c.expires_at):"Sem validade"));
           couponCard.append(button(c.active?"Desativar":"Ativar",async()=>{await api("/api/commerce/coupons/toggle",{store_id:id,coupon_id:c.id,active:!c.active});await load();}));list.append(couponCard);
         }
         if(!d.coupons.length)list.append(node("p","Nenhum cupom cadastrado."));
