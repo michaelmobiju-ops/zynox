@@ -1192,15 +1192,17 @@ function navigate(page) {
           form.replaceChildren();
           if(!productSelect.value)return;
           const p=active.find(x=>x.id===productSelect.value);
-          const code=input("Ex.: PROMO10"),discount=input("Desconto %","number");discount.min="1";discount.max="100";
-          form.append(node("h3","Criar cupom para "+p.name),field("Código do cupom",code),field("Desconto (%)",discount),button("Criar cupom",async()=>{await api("/api/commerce/coupons",{store_id:id,product_id:p.id,code:code.value,discount:Number(discount.value)});await load();}));
+          const code=input("Ex.: PROMO10"),discount=input("Desconto %","number");discount.min="1";discount.max="99";
+          const limit=input("Sem limite","number");limit.min="1";limit.max="1000000";const expires=input("Sem validade","datetime-local");
+          form.append(node("h3","Criar cupom para "+p.name),field("Código do cupom",code),field("Desconto (%)",discount),field("Limite de usos (opcional)",limit),field("Validade (opcional, horário local)",expires),button("Criar cupom",async()=>{await api("/api/commerce/coupons",{store_id:id,product_id:p.id,code:code.value,discount:Number(discount.value),max_uses:limit.value||null,expires_at:expires.value?new Date(expires.value).toISOString():null});await load();}));
         };
         productSelect.addEventListener("change",showForm);
         chooser.append(field("Produto",productSelect));
         list.append(node("h3","Cupons cadastrados"));
         for(const c of d.coupons){
           const p=active.find(x=>x.id===c.product_id);
-          list.append(card(c.code,"Produto: "+(p?.name||"Cupom antigo sem produto definido"),"Desconto: "+c.discount+"%","Status: "+(c.active?"Ativo":"Inativo"),"Usos: "+c.uses));
+          const couponCard=card(c.code,"Produto: "+(p?.name||"Cupom antigo sem produto definido"),"Desconto: "+c.discount+"%","Status: "+(c.active?"Ativo":"Inativo"),"Usos: "+c.uses+" / "+(c.max_uses??"Ilimitado"),"Validade: "+(c.expires_at?formatDate(c.expires_at):"Sem validade"));
+          couponCard.append(button(c.active?"Desativar":"Ativar",async()=>{await api("/api/commerce/coupons/toggle",{store_id:id,coupon_id:c.id,active:!c.active});await load();}));list.append(couponCard);
         }
         if(!d.coupons.length)list.append(node("p","Nenhum cupom cadastrado."));
         list.append(node("p","A aplicação do desconto no carrinho ainda não está habilitada."));

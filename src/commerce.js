@@ -314,12 +314,21 @@ export async function commerce(request,env,storeChannels){
   return json({success:true,gateway:{id,provider,status:"connected",account:raw.nickname||raw.name||raw.email||"Conta verificada"}},201);
  }
  if(path==="/api/commerce/wallet"||path.startsWith("/api/commerce/wallet/"))return fail("EM BREVE !",503);
+ if(path==="/api/commerce/coupons/toggle"&&request.method==="POST"){
+  if(typeof body.active!=="boolean"||typeof body.coupon_id!=="string")return fail("Dados inválidos.");
+  const result=await env.DB.prepare("UPDATE coupons SET active=? WHERE id=? AND store_id=?").bind(body.active?1:0,body.coupon_id,store.id).run();
+  return result.meta.changes?json({success:true}):fail("Cupom não encontrado.",404);
+ }
  if(path==="/api/commerce/coupons"&&request.method==="POST"){
   const code=String(body.code||"").trim().toUpperCase(),discount=Number(body.discount),productId=String(body.product_id||"");
-  if(!/^[A-Z0-9_-]{2,32}$/.test(code)||!Number.isInteger(discount)||discount<1||discount>100||!productId)return fail("Selecione um produto e informe um cupom válido.");
-  const product=await env.DB.prepare("SELECT id FROM products WHERE id=? AND store_id=? AND status!=\'archived\'").bind(productId,store.id).first();
+  const maxUses=body.max_uses==null||body.max_uses===""?null:Number(body.max_uses);
+  const expiry=body.expires_at==null||body.expires_at===""?null:Date.parse(body.expires_at);
+  if(!/^[A-Z0-9_-]{2,32}$/.test(code)||!Number.isInteger(discount)||discount<1||discount>99||!productId)return fail("Selecione um produto e informe um desconto de 1 a 99%.");
+  if(maxUses!==null&&(!Number.isSafeInteger(maxUses)||maxUses<1||maxUses>1000000))return fail("Limite de usos inválido.");
+  if(expiry!==null&&(!Number.isFinite(expiry)||expiry<=Date.now()))return fail("Informe uma validade futura.");
+  const product=await env.DB.prepare("SELECT id FROM products WHERE id=? AND store_id=? AND status!='archived'").bind(productId,store.id).first();
   if(!product)return fail("Produto não encontrado nesta loja.",404);
-  let result;try{result=await env.DB.prepare("INSERT INTO coupons(id,store_id,product_id,code,discount) VALUES(?,?,?,?,?) ON CONFLICT(store_id,code) DO NOTHING").bind(crypto.randomUUID(),store.id,productId,code,discount).run();}catch(error){if(String(error).includes("product_id"))return fail("Aplique a migração 0008 no banco D1.",503);throw error;}
+  const result=await env.DB.prepare("INSERT INTO coupons(id,store_id,product_id,code,discount,max_uses,expires_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(store_id,code) DO NOTHING").bind(crypto.randomUUID(),store.id,productId,code,discount,maxUses,expiry===null?null:new Date(expiry).toISOString()).run();
   return result.meta.changes?json({success:true}):fail("Cupom já existe.",409);
  }
  return fail("Funcionalidade indisponível.",404);
