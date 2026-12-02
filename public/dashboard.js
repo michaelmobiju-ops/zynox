@@ -1205,7 +1205,7 @@ function navigate(page) {
           couponCard.append(button(c.active?"Desativar":"Ativar",async()=>{await api("/api/commerce/coupons/toggle",{store_id:id,coupon_id:c.id,active:!c.active});await load();}));list.append(couponCard);
         }
         if(!d.coupons.length)list.append(node("p","Nenhum cupom cadastrado."));
-        list.append(node("p","A aplicação do desconto no carrinho ainda não está habilitada."));
+        list.append(node("p","Cupons são aplicados antes de gerar o Pix no Discord, após a atualização do banco. Cada reserva com cupom consome uma utilização."));
       }else{
         const announcements=node("div"),editor=node("div");
         const channels=await api("/api/store/channels?store="+encodeURIComponent(id));

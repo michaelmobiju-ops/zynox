@@ -1,10 +1,10 @@
 export async function cart(interaction,env){
  const reply=(content,components=[])=>({type:4,data:{content,components,flags:64,allowed_mentions:{parse:[]}}});
  const custom=interaction.data?.custom_id||"";
- const action=["buy:","choose:","checkout:"].find(x=>custom.startsWith(x));
+ const action=["buy:","choose:","checkout:","coupon:","coupon-submit:"].find(x=>custom.startsWith(x));
  if(!action)return null;
  const ref=custom.slice(action.length);
- const variantRef=action==="checkout:"?await env.DB.prepare("SELECT product_id FROM variants WHERE id=?").bind(ref).first():null;
+ const variantRef=["checkout:","coupon:","coupon-submit:"].includes(action)?await env.DB.prepare("SELECT product_id FROM variants WHERE id=?").bind(ref).first():null;
  const productId=variantRef?.product_id||ref;
  const p=await env.DB.prepare("SELECT p.*,s.guild_id FROM products p JOIN stores s ON s.id=p.store_id WHERE p.id=? AND p.status='active'").bind(productId).first();
  if(!p||p.guild_id!==interaction.guild_id||p.channel_id!==interaction.channel_id||(action==="buy:"&&p.message_id!==interaction.message?.id))return reply("Produto indisponível.");
@@ -15,7 +15,16 @@ export async function cart(interaction,env){
  const variants=(await env.DB.prepare("SELECT v.*,(SELECT count(*) FROM stock WHERE variant_id=v.id AND status='available') AS available FROM variants v WHERE product_id=?").bind(productId).all()).results;
  const available=variants.filter(v=>v.available>0);
  if(!available.length)return reply("Produto sem estoque.");
- if(action==="checkout:"){
+ if(action==="coupon:"){
+  if(interaction.type!==3||!available.some(v=>v.id===ref))return reply("Variação indisponível.");
+  return {type:9,data:{custom_id:"coupon-submit:"+ref,title:"Aplicar cupom",components:[{type:1,components:[{type:4,custom_id:"coupon_code",label:"Código do cupom",style:1,min_length:2,max_length:32,required:true}]}]}};
+ }
+ if(action==="checkout:"||action==="coupon-submit:"){
+  const isCoupon=action==="coupon-submit:";
+  if(isCoupon&&interaction.type!==5)return reply("Interação inválida.");
+  const code=isCoupon?String(interaction.data?.components?.flatMap(x=>x.components||[]).find(x=>x.custom_id==="coupon_code")?.value||"").trim().toUpperCase():null;
+  if(isCoupon&&!/^[A-Z0-9_-]{2,32}$/.test(code))return reply("Código de cupom inválido.");
+
   const v=available.find(v=>v.id===ref);
   if(!v)return reply("Variação indisponível.");
   const discordId=interaction.member?.user?.id||interaction.user?.id,username=interaction.member?.user?.username||interaction.user?.username||"Cliente";
@@ -24,13 +33,19 @@ export async function cart(interaction,env){
   const customer=await env.DB.prepare("SELECT id FROM customers WHERE store_id=? AND discord_id=?").bind(p.store_id,discordId).first();
   const orderId="discord:"+interaction.id;
   const db=env.DB;
-  await db.batch([
+  const coupon=isCoupon?await db.prepare("SELECT id,discount FROM coupons WHERE store_id=? AND product_id=? AND code=? AND active=1 AND discount BETWEEN 1 AND 99 AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND (max_uses IS NULL OR coalesce(uses,0)<max_uses)").bind(p.store_id,p.id,code).first():null;
+  if(isCoupon&&!coupon)return reply("Cupom inválido, expirado ou sem usos disponíveis.");
+  const discount=coupon?Math.min(v.price_cents-1,Math.floor(v.price_cents*coupon.discount/100)):0;
+  if(isCoupon&&discount<=0)return reply("Cupom não aplicável a este valor.");
+  try{await db.batch([
    db.prepare("INSERT OR IGNORE INTO orders(id,store_id,customer_id,variant_id,quantity,total_cents,status) SELECT ?,?,?,v.id,1,v.price_cents,'pending' FROM variants v JOIN products p ON p.id=v.product_id WHERE v.id=? AND p.store_id=? AND p.status='active' AND EXISTS(SELECT 1 FROM stock WHERE variant_id=v.id AND status='available')").bind(orderId,p.store_id,customer.id,v.id,p.store_id),
    db.prepare("INSERT OR IGNORE INTO order_stock(order_id,stock_id) SELECT o.id,s.id FROM orders o JOIN stock s ON s.variant_id=o.variant_id WHERE o.id=? AND o.status='pending' AND s.status='available' AND NOT EXISTS(SELECT 1 FROM order_stock WHERE order_id=o.id) ORDER BY s.created_at,s.id LIMIT 1").bind(orderId),
-   db.prepare("UPDATE stock SET status='reserved',reserved_until=datetime('now','+10 minutes') WHERE id IN (SELECT os.stock_id FROM order_stock os JOIN orders o ON o.id=os.order_id JOIN variants v ON v.id=o.variant_id WHERE o.id=? AND o.status='pending' AND v.infinite_stock=0) AND status='available'").bind(orderId)
-  ]);
+   db.prepare("UPDATE stock SET status='reserved',reserved_until=datetime('now','+10 minutes') WHERE id IN (SELECT os.stock_id FROM order_stock os JOIN orders o ON o.id=os.order_id JOIN variants v ON v.id=o.variant_id WHERE o.id=? AND o.status='pending' AND v.infinite_stock=0) AND status='available'").bind(orderId),
+   ...(coupon?[db.prepare("INSERT INTO coupon_redemptions(order_id,coupon_id,original_cents,discount_cents) SELECT o.id,?,?,? FROM orders o WHERE o.id=? AND o.status='pending' AND EXISTS(SELECT 1 FROM order_stock WHERE order_id=o.id) AND NOT EXISTS(SELECT 1 FROM coupon_redemptions WHERE order_id=o.id)").bind(coupon.id,v.price_cents,discount,orderId)]:[])
+  ]);}catch(error){if(isCoupon){console.warn("coupon_checkout_failed",{order_id:orderId});return reply("Cupom indisponível ou sistema de descontos ainda não atualizado. Nenhum Pix foi gerado.");}throw error;}
   const order=await db.prepare("SELECT o.id,o.total_cents FROM orders o JOIN order_stock os ON os.order_id=o.id JOIN variants v ON v.id=o.variant_id JOIN stock st ON st.id=os.stock_id AND ((v.infinite_stock=0 AND st.status='reserved' AND st.reserved_until>datetime('now')) OR (v.infinite_stock=1 AND st.status='available')) WHERE o.id=? AND o.customer_id=? AND o.status='pending'").bind(orderId,customer.id).first();
   if(!order)return reply("Estoque indisponível ou pedido expirado.");
+  if(isCoupon){const applied=await db.prepare("SELECT coupon_id FROM coupon_redemptions WHERE order_id=?").bind(orderId).first();if(applied?.coupon_id!==coupon.id)return reply("Cupom não aplicado. Nenhum Pix foi gerado.");}
   const pix=await db.prepare("SELECT bank,key_type,pix_key,recipient FROM manual_pix_settings WHERE store_id=? AND enabled=1").bind(p.store_id).first();
   if(pix){
    await db.batch([
@@ -39,14 +54,14 @@ export async function cart(interaction,env){
    ]);
    const manual=await db.prepare("SELECT status FROM manual_pix_orders WHERE order_id=?").bind(orderId).first();
    if(!manual||manual.status!=="pending")return reply("Pedido indisponível.");
-   return reply("Pix manual — "+p.name+" / "+v.name+"\nValor: R$ "+(order.total_cents/100).toFixed(2)+"\nTitular: "+pix.recipient+"\nTipo: "+pix.key_type+"\nChave Pix: "+pix.pix_key+"\nPedido: "+orderId+"\nConfira o titular no aplicativo do banco. A entrega depende da confirmação do vendedor no extrato.");
+   return reply("Pix manual — "+p.name+" / "+v.name+(isCoupon?"\nCupom: "+code:"")+"\nValor: R$ "+(order.total_cents/100).toFixed(2)+"\nTitular: "+pix.recipient+"\nTipo: "+pix.key_type+"\nChave Pix: "+pix.pix_key+"\nPedido: "+orderId+"\nConfira o titular no aplicativo do banco. A entrega depende da confirmação do vendedor no extrato.");
   }
-  return reply("Reserva criada por 10 minutos.\n"+p.name+" — "+v.name+"\nTotal: R$ "+(v.price_cents/100).toFixed(2)+"\nPedido: "+orderId+"\nPix ainda não configurado.");
+  return reply("Reserva criada por 10 minutos.\n"+p.name+" — "+v.name+"\nTotal: R$ "+(order.total_cents/100).toFixed(2)+"\nPedido: "+orderId+"\nPix ainda não configurado.");
  }
  if(action==="choose:"){
   const v=available.find(v=>v.id===interaction.data?.values?.[0]);
   if(!v)return reply("Variação indisponível.");
-  return reply("Selecionado: "+p.name+" — "+v.name+"\nTotal: R$ "+(v.price_cents/100).toFixed(2),[{type:1,components:[{type:2,style:3,label:"Reservar por 10 minutos",custom_id:"checkout:"+v.id}]}]);
+  return reply("Selecionado: "+p.name+" — "+v.name+"\nTotal: R$ "+(v.price_cents/100).toFixed(2),[{type:1,components:[{type:2,style:3,label:"Reservar por 10 minutos",custom_id:"checkout:"+v.id},{type:2,style:2,label:"Aplicar cupom",custom_id:"coupon:"+v.id}]}]);
  }
  return reply("Carrinho privado — "+p.name+"\n"+available.map(v=>v.name+" — R$ "+(v.price_cents/100).toFixed(2)).join("\n"),[{type:1,components:[{type:3,custom_id:"choose:"+p.id,placeholder:"Selecione a variação",options:available.slice(0,25).map(v=>({label:v.name,value:v.id,description:"R$ "+(v.price_cents/100).toFixed(2)}))}]}]);
 }

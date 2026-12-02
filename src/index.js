@@ -183,6 +183,7 @@ export default {
           if(paused&&paused.enabled===0)return json({type:4,data:{content:"ZYNOX está pausado neste servidor.",flags:64}});
         }
         if (interaction.type === 3) { const ticket=await ticketInteraction(interaction,env,ctx);if(ticket)return json(ticket);const result = await cart(interaction,env); if(result) return json(result); }
+        if(interaction.type===5&&String(interaction.data?.custom_id||"").startsWith("coupon-submit:")){const result=await cart(interaction,env);if(result)return json(result);}
         const replies = {
           ping: "🏓 Pong! ZYNOX está respondendo.",
           zynox: "ZYNOX — plataforma de automação de vendas para Discord.",
