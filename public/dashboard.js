@@ -1628,7 +1628,8 @@ function renderRewards(main){
    const enabled=node("input");enabled.type="checkbox";enabled.checked=Boolean(d.settings?.enabled);
    const rate=input("Pontos por real","number");rate.value=d.settings?.points_per_real||1;rate.min="1";rate.max="100";
    const vip=input("Pontos acumulados para VIP","number");vip.value=d.settings?.vip_threshold||1000;vip.min="1";
-   content.append(node("h3","Configurações"),field("Ativar fidelidade",enabled),field("Pontos por R$ 1",rate),field("Meta VIP",vip),button("Salvar",async()=>{await post("settings",{enabled:enabled.checked,points_per_real:Number(rate.value),vip_threshold:Number(vip.value)});await load();}));
+   const role=input("ID do cargo VIP (opcional)");role.value=d.settings?.vip_role_id||"";
+   content.append(node("h3","Configurações"),field("Cargo VIP sem permissões administrativas",role),field("Ativar fidelidade",enabled),field("Pontos por R$ 1",rate),field("Meta VIP",vip),button("Salvar",async()=>{await post("settings",{enabled:enabled.checked,points_per_real:Number(rate.value),vip_threshold:Number(vip.value),vip_role_id:role.value.trim()});await load();}));
    const name=input("Nome da recompensa"),cost=input("Custo em pontos","number");cost.min="1";
    content.append(button("Registrar comandos no Discord",async()=>{await post("commands",{});toast("Comandos registrados neste servidor.",true);}),node("h3","Recompensas"),field("Nome",name),field("Custo",cost),button("Adicionar recompensa",async()=>{await post("catalog",{name:name.value,cost:Number(cost.value)});await load();}));
    for(const r of d.catalog){const c=node("article",undefined,"control-item");c.append(node("h3",r.name),node("p",r.cost+" pontos · "+(r.active?"Ativa":"Inativa")),button(r.active?"Desativar":"Ativar",async()=>{await post("toggle",{reward_id:r.id,active:!r.active});await load();}));content.append(c);}

@@ -1,3 +1,4 @@
+import {syncVipRoles} from "./reward-vip.js";
 import {rewardCommands} from "./reward-commands.js";
 import {accrueRewards,rewardsInteraction} from "./rewards.js";
 import {releaseExpiredCoupons} from "./coupon-cleanup.js";
@@ -131,7 +132,7 @@ async function storeChannels(request,env) {
 }
 
 export default {
-  async scheduled(controller,env,ctx){ctx.waitUntil(recordHealth(env));ctx.waitUntil(recoverPaidOrders(env));ctx.waitUntil(releaseExpiredCoupons(env));ctx.waitUntil(accrueRewards(env));},
+  async scheduled(controller,env,ctx){ctx.waitUntil(recordHealth(env));ctx.waitUntil(recoverPaidOrders(env));ctx.waitUntil(releaseExpiredCoupons(env));ctx.waitUntil(accrueRewards(env).then(()=>syncVipRoles(env)));},
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;

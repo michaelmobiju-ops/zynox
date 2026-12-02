@@ -1,3 +1,4 @@
+import {safeVipRole} from "./reward-vip.js";
 import {registerRewardCommands} from "./reward-commands.js";
 import {botTokenForStore} from "./custom-bots.js";
 const json=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
@@ -30,7 +31,9 @@ export async function rewardsApi(request,env,store,body){
  if(path==="/api/commerce/rewards/settings"){
   const rate=Number(body.points_per_real),vip=Number(body.vip_threshold);
   if(typeof body.enabled!=="boolean"||!Number.isInteger(rate)||rate<1||rate>100||!Number.isSafeInteger(vip)||vip<1||vip>100000000)return fail("Configuração inválida.");
-  await db.prepare("INSERT INTO reward_settings(store_id,enabled,points_per_real,vip_threshold) VALUES(?,?,?,?) ON CONFLICT(store_id) DO UPDATE SET enabled=excluded.enabled,points_per_real=excluded.points_per_real,vip_threshold=excluded.vip_threshold").bind(id,body.enabled?1:0,rate,vip).run();return json({success:true});
+  const role=body.vip_role_id?String(body.vip_role_id):null;
+  if(role){try{if(!await safeVipRole(await botTokenForStore(env,id),store.guild_id,role))return fail("Cargo inválido. Escolha um cargo sem permissões de servidor.");}catch{return fail("Não foi possível verificar o cargo.",502);}}
+  await db.prepare("INSERT INTO reward_settings(store_id,enabled,points_per_real,vip_threshold,vip_role_id) VALUES(?,?,?,?,?) ON CONFLICT(store_id) DO UPDATE SET enabled=excluded.enabled,points_per_real=excluded.points_per_real,vip_threshold=excluded.vip_threshold,vip_role_id=excluded.vip_role_id").bind(id,body.enabled?1:0,rate,vip,role).run();return json({success:true});
  }
  if(path==="/api/commerce/rewards/catalog"){
   const name=typeof body.name==="string"?body.name.trim():"",cost=Number(body.cost);
