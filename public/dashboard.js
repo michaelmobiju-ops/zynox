@@ -25,6 +25,7 @@ const pageNames = {
   settings: "Configurações",
   support: "Suporte",
   account: "Minha conta",
+  monitor: "ZYNOX Monitor",
   control: "ZYNOX CONTROL"
 };
 
@@ -249,6 +250,7 @@ function updateProfile() {
     element("welcome-name").textContent = user.username;
   }
 
+  if(element("owner-monitor-nav"))element("owner-monitor-nav").hidden=!isOwner();
   if (element("admin-navigation")) {
     element("admin-navigation").hidden = !isAdmin();
   }
@@ -866,7 +868,8 @@ async function loadHomeDashboard() {
 
 function navigate(page) {
   if (!pageNames[page]) return;
-  if (!ZYNOX.store && !["home","dashboard","servers","control","account","plans","licenses","support","notifications"].includes(page)) page="servers";
+  if(page==="monitor"&&!isOwner())page="home";
+  if (!ZYNOX.store && !["home","dashboard","servers","control","account","plans","licenses","support","notifications","monitor"].includes(page)) page="servers";
 
   if (page === "stock") page="products";
   if (page === "automations") page="integrations";
@@ -891,6 +894,8 @@ function navigate(page) {
     loadHomeDashboard();
     return;
   }
+
+  if(page==="monitor"){renderMonitor(main);return;}
 
   if (page === "control") {
     renderControl();
@@ -1516,3 +1521,32 @@ document.addEventListener(
   "DOMContentLoaded",
   initialize
 );
+
+function renderMonitor(main){
+ if(!isOwner())return;
+ const box=panel("ZYNOX Monitor","Saúde operacional da plataforma · Verificação programada a cada cinco minutos após a publicação.");
+ const status=node("p","Carregando indicadores...");status.setAttribute("role","status");status.setAttribute("aria-live","polite");
+ const cards=node("div",undefined,"monitor-grid");
+ const note=node("p","A API do Discord não indica a presença online do bot. Esta tela exibe verificações sob demanda; o histórico programado fica nos logs da Cloudflare.");
+ const refresh=node("button","Atualizar indicadores","control-button");refresh.type="button";
+ box.append(refresh,status,cards,note);main.append(box);
+ const names={database:"Banco de dados",discord_rest:"API do Discord",assets:"Arquivos do site"};
+ const labels={operational:"Operacional",unavailable:"Indisponível",not_configured:"Não configurado",rate_limited:"Limite de requisições",authentication_failed:"Falha de autenticação"};
+ async function load(){
+  refresh.disabled=true;cards.replaceChildren();status.textContent="Verificando serviços...";
+  try{
+   const data=await api("/api/owner/monitor");
+   if(!box.isConnected)return;
+   status.textContent=(data.status==="operational"?"Todos os serviços verificados estão operacionais":"Atenção: serviço degradado ou não configurado")+" · "+formatDate(data.checked_at);
+   for(const service of data.services||[]){
+    const card=node("article",undefined,"monitor-service");
+    const state=node("strong",labels[service.status]||"Desconhecido","monitor-state");
+    state.dataset.state=service.status;
+    card.append(node("h3",names[service.name]||service.name),state,node("p",Number.isFinite(service.latency_ms)?service.latency_ms+" ms":"—"));
+    cards.append(card);
+   }
+  }catch(e){status.textContent="Não foi possível consultar o monitor: "+e.message;}
+  finally{refresh.disabled=false;}
+ }
+ refresh.addEventListener("click",load);load();
+}

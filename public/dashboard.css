@@ -524,3 +524,9 @@ body{background:#050817;color:#f6f6ff}
 .zynox-bot-hero>img{display:block;margin:0 auto 14px;filter:drop-shadow(0 5px 20px #8b37f577)}
 .zynox-bot-panel input[type=file]{max-width:100%;padding:10px}
 .zynox-bot-panel textarea{width:100%;border:1px solid #50336b;background:#130e1d;color:white;border-radius:12px;padding:12px}
+
+/* ZYNOX Monitor */
+.monitor-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:14px;margin:18px 0}
+.monitor-service{padding:20px;border:1px solid #49306b;border-radius:16px;background:linear-gradient(145deg,#211536,#15121f);min-width:0}
+.monitor-service h3{margin:0 0 12px;font-size:16px}.monitor-service p{margin:10px 0 0;font-variant-numeric:tabular-nums}
+.monitor-state{color:#fbbf24;font-size:14px}.monitor-state[data-state="operational"]{color:#4ade80}.monitor-state[data-state="unavailable"],.monitor-state[data-state="authentication_failed"]{color:#fb7185}
