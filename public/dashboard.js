@@ -11,6 +11,7 @@ const pageNames = {
   servers: "Servidores",
   products: "Produtos",
   sales: "Vendas",
+  deliveries: "Central de entregas",
   coupons: "Cupons e ofertas",
   customers: "Clientes",
   tickets: "Tickets",
@@ -896,6 +897,7 @@ function navigate(page) {
   }
 
   if(page==="monitor"){renderMonitor(main);return;}
+  if(page==="deliveries"){renderDeliveryCenter(main);return;}
 
   if (page === "control") {
     renderControl();
@@ -1549,4 +1551,45 @@ function renderMonitor(main){
   finally{refresh.disabled=false;}
  }
  refresh.addEventListener("click",load);load();
+}
+
+function renderDeliveryCenter(main){
+ const id=ZYNOX.store?.id;if(!id)return;
+ const box=panel("Central de entregas","Acompanhe os pedidos pagos da loja selecionada.");
+ const status=node("p","Carregando...");status.setAttribute("role","status");
+ const metrics=node("div",undefined,"control-grid"),results=node("div");
+ const filter=select([["","Todos"],["paid","Aguardando entrega"],["delivering","Em análise / envio"],["delivered","Entregues"]]);
+ const search=input("Buscar produto, cliente ou pedido");
+ const refresh=node("button","Atualizar","control-button");refresh.type="button";
+ let rows=[];
+ const labels={paid:"Aguardando entrega",delivering:"Em análise / envio",delivered:"Entregue"};
+ function render(){
+  results.replaceChildren();const q=search.value.trim().toLowerCase();
+  const items=rows.filter(o=>(!filter.value||o.status===filter.value)&&(!q||[o.id,o.username,o.product_name,o.variant_name].some(x=>String(x||"").toLowerCase().includes(q))));
+  for(const o of items){
+   const card=node("article",undefined,"control-item");
+   card.append(node("h3",o.product_name||"Pedido"),node("p",(o.variant_name||"")+" · "+(o.username||"Cliente")+" · "+o.quantity+" unidade(s)"),node("p","Status: "+labels[o.status]),node("p","Pagamento: "+formatDate(o.paid_at)+" | Entrega: "+formatDate(o.delivered_at)),node("p","Pedido: "+o.id));
+   if(o.can_retry)card.append(button("Tentar entrega",async()=>{
+    if(!await confirmInApp("Tentar entregar este pedido confirmado?"))return;
+    const r=await api("/api/commerce/deliveries/retry",{store_id:id,order_id:o.id});
+    await load();toast(r.delivery==="delivered"?"Entrega confirmada.":"Entrega ainda não confirmada.",r.delivery==="delivered");
+   }));
+   else if(o.status==="delivering")card.append(node("p","Confira a DM antes de qualquer intervenção. Reenvio bloqueado."));
+   results.append(card);
+  }
+  if(!items.length)results.append(node("p","Nenhum pedido encontrado."));
+ }
+ async function load(){
+  refresh.disabled=true;status.textContent="Consultando pedidos...";rows=[];results.replaceChildren();metrics.replaceChildren();
+  try{
+   const d=await api("/api/commerce/deliveries?store="+encodeURIComponent(id));if(!box.isConnected)return;
+   rows=d.rows||[];
+   for(const [label,value] of [["Aguardando",d.stats.pending],["Em análise / envio",d.stats.review],["Entregues",d.stats.delivered]]){
+    const c=node("div",undefined,"control-stat");c.append(node("p",label),node("h2",String(value)));metrics.append(c);
+   }
+   status.textContent="Últimos 100 pedidos pagos · indicadores acumulados da loja.";render();
+  }catch(e){status.textContent=e.message;}finally{refresh.disabled=false;}
+ }
+ filter.addEventListener("change",render);search.addEventListener("input",render);refresh.addEventListener("click",load);
+ box.append(metrics,refresh,status,field("Status",filter),field("Pesquisar",search),results);main.append(box);load();
 }
