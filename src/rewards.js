@@ -1,3 +1,5 @@
+import {registerRewardCommands} from "./reward-commands.js";
+import {botTokenForStore} from "./custom-bots.js";
 const json=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
 const fail=(error,status=400)=>json({error},status);
 export async function accrueRewards(env){
@@ -15,6 +17,16 @@ export async function rewardsApi(request,env,store,body){
   return json({settings,catalog,ranking,redemptions,history});
  }
  if(request.method!=="POST")return fail("Método inválido.",405);
+ if(path==="/api/commerce/rewards/commands"){
+  const custom=await db.prepare("SELECT application_id FROM custom_bots WHERE store_id=?").bind(id).first();
+  const token=await botTokenForStore(env,id);
+  if(!token)return fail("Bot não configurado.",503);
+  const appId=custom?.application_id||env.DISCORD_CLIENT_ID;
+  try{
+   const result=await registerRewardCommands({token,applicationId:appId,guildId:store.guild_id});
+   return json(result,result.success?200:502);
+  }catch{return fail("Não foi possível registrar os comandos.",502);}
+ }
  if(path==="/api/commerce/rewards/settings"){
   const rate=Number(body.points_per_real),vip=Number(body.vip_threshold);
   if(typeof body.enabled!=="boolean"||!Number.isInteger(rate)||rate<1||rate>100||!Number.isSafeInteger(vip)||vip<1||vip>100000000)return fail("Configuração inválida.");

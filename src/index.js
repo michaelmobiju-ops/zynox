@@ -1,3 +1,4 @@
+import {rewardCommands} from "./reward-commands.js";
 import {accrueRewards,rewardsInteraction} from "./rewards.js";
 import {releaseExpiredCoupons} from "./coupon-cleanup.js";
 import {recoverPaidOrders} from "./delivery-recovery.js";
@@ -191,7 +192,7 @@ export default {
           ping: "🏓 Pong! ZYNOX está respondendo.",
           zynox: "ZYNOX — plataforma de automação de vendas para Discord.",
           painel: "Acesse seu painel: https://zynox.michael-mobiju.workers.dev/dashboard",
-          ajuda: "Comandos disponíveis: /ping, /zynox, /painel e /ajuda."
+          ajuda: "Comandos disponíveis: /ping, /zynox, /painel, /ajuda, /pontos, /recompensas, /ranking e /resgatar."
         };
         const name = interaction.data?.name;
         const content = interaction.type === 2 && Object.hasOwn(replies,name) ? replies[name] : "Interação ainda não disponível.";
@@ -377,7 +378,8 @@ export default {
           {name:"ping",description:"Testar a conexão da ZYNOX"},
           {name:"zynox",description:"Conhecer a plataforma ZYNOX"},
           {name:"painel",description:"Acessar o painel da ZYNOX"},
-          {name:"ajuda",description:"Consultar os comandos disponíveis"}
+          {name:"ajuda",description:"Consultar os comandos disponíveis"},
+          ...rewardCommands
         ];
         const headers = {Authorization:"Bot "+env.DISCORD_BOT_TOKEN,"Content-Type":"application/json"};
         const base = "https://discord.com/api/v10/applications/"+env.DISCORD_CLIENT_ID+"/commands";
