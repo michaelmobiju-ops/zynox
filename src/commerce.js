@@ -1,3 +1,4 @@
+import {couponAnalytics} from "./coupon-analytics.js";
 import {deliveryCenter} from "./delivery-center.js";
 import {ticketPanelApi} from "./ticket-panels.js";
 import {announceSale} from "./sale-notifications.js";
@@ -314,6 +315,10 @@ export async function commerce(request,env,storeChannels){
   return json({success:true,gateway:{id,provider,status:"connected",account:raw.nickname||raw.name||raw.email||"Conta verificada"}},201);
  }
  if(path==="/api/commerce/wallet"||path.startsWith("/api/commerce/wallet/"))return fail("EM BREVE !",503);
+ if(path==="/api/commerce/coupons/history"&&request.method==="GET"){
+  try{return json(await couponAnalytics(env,store.id));}
+  catch(error){if(String(error).includes("no such table: coupon_redemptions"))return fail("Aplique a migração 0011 no banco D1.",503);throw error;}
+ }
  if(path==="/api/commerce/coupons/toggle"&&request.method==="POST"){
   if(typeof body.active!=="boolean"||typeof body.coupon_id!=="string")return fail("Dados inválidos.");
   const result=await env.DB.prepare("UPDATE coupons SET active=? WHERE id=? AND store_id=?").bind(body.active?1:0,body.coupon_id,store.id).run();

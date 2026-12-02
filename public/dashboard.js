@@ -1205,6 +1205,23 @@ function navigate(page) {
           couponCard.append(button(c.active?"Desativar":"Ativar",async()=>{await api("/api/commerce/coupons/toggle",{store_id:id,coupon_id:c.id,active:!c.active});await load();}));list.append(couponCard);
         }
         if(!d.coupons.length)list.append(node("p","Nenhum cupom cadastrado."));
+        const history=node("section",undefined,"panel"),historyStatus=node("p","Consultando histórico..."),historyRows=node("div");
+        historyStatus.setAttribute("role","status");
+        history.append(node("h3","Desempenho dos cupons"),historyStatus,historyRows);list.append(history);
+        try{
+          const h=await api("/api/commerce/coupons/history?store="+encodeURIComponent(id));
+          if(stores.value!==id||!history.isConnected)return;
+          const s=h.stats;
+          historyStatus.textContent="Indicadores acumulados · últimos 100 registros abaixo.";
+          history.append(metrics([["Reservas com cupom",s.reservations],["Compras confirmadas",s.paid],["Descontos confirmados",money(s.discount_cents)],["Receita bruta confirmada",money(s.revenue_cents)]]));
+          const searchHistory=input("Buscar cupom, pedido, cliente ou produto"),statusFilter=select([["","Todos"],["pending","Pendente"],["paid","Pago"],["delivering","Em envio"],["delivered","Entregue"],["expired","Expirado"],["cancelled","Cancelado"]]),items=node("div");
+          historyRows.replaceChildren();history.append(field("Buscar no histórico",searchHistory),field("Status do pedido",statusFilter),items);
+          const renderHistory=()=>{items.replaceChildren();const q=searchHistory.value.trim().toLowerCase();const matches=h.rows.filter(r=>(!statusFilter.value||r.status===statusFilter.value)&&(!q||[r.code,r.order_id,r.username,r.product_name].some(x=>String(x||"").toLowerCase().includes(q))));
+          for(const r of matches)items.append(card(r.code,"Produto: "+r.product_name,"Cliente: "+(r.username||"—"),"Desconto: "+money(r.discount_cents),"Total: "+money(r.total_cents),"Status: "+(labels[r.status]||r.status),"Pedido: "+r.order_id,"Data: "+formatDate(r.created_at)));
+          if(!matches.length)items.append(node("p","Nenhuma utilização encontrada."));};
+          searchHistory.addEventListener("input",renderHistory);statusFilter.addEventListener("change",renderHistory);renderHistory();
+        }catch(e){historyStatus.textContent="Histórico indisponível: "+e.message;}
+
         list.append(node("p","Cupons são aplicados antes de gerar o Pix no Discord, após a atualização do banco. Cada reserva com cupom consome uma utilização."));
       }else{
         const announcements=node("div"),editor=node("div");
