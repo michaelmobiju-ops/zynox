@@ -11,11 +11,12 @@ export async function rewardsApi(request,env,store,body){
  const path=new URL(request.url).pathname,db=env.DB,id=store.id;
  if(request.method==="GET"&&path==="/api/commerce/rewards"){
   const settings=await db.prepare("SELECT * FROM reward_settings WHERE store_id=?").bind(id).first();
-  const catalog=(await db.prepare("SELECT id,name,cost,active FROM reward_catalog WHERE store_id=? ORDER BY name LIMIT 100").bind(id).all()).results;
+  const catalog=(await db.prepare("SELECT id,name,cost,active,variant_id FROM reward_catalog WHERE store_id=? ORDER BY name LIMIT 100").bind(id).all()).results;
   const ranking=(await db.prepare("SELECT c.username,c.id, sum(l.points) AS balance,sum(CASE WHEN l.kind='purchase' THEN l.points ELSE 0 END) AS earned FROM reward_ledger l JOIN customers c ON c.id=l.customer_id AND c.store_id=l.store_id WHERE l.store_id=? GROUP BY c.id,c.username ORDER BY earned DESC,c.id LIMIT 100").bind(id).all()).results;
-  const redemptions=(await db.prepare("SELECT r.id,r.reward_name,r.cost,r.status,r.created_at,c.username FROM reward_redemptions r JOIN customers c ON c.id=r.customer_id AND c.store_id=r.store_id WHERE r.store_id=? ORDER BY r.created_at DESC LIMIT 100").bind(id).all()).results;
+  const redemptions=(await db.prepare("SELECT r.id,r.reward_name,r.cost,r.status,r.delivery_state,r.created_at,c.username FROM reward_redemptions r JOIN customers c ON c.id=r.customer_id AND c.store_id=r.store_id WHERE r.store_id=? ORDER BY r.created_at DESC LIMIT 100").bind(id).all()).results;
   const history=(await db.prepare("SELECT l.points,l.kind,l.created_at,c.username FROM reward_ledger l JOIN customers c ON c.id=l.customer_id AND c.store_id=l.store_id WHERE l.store_id=? ORDER BY l.created_at DESC,l.id LIMIT 100").bind(id).all()).results;
-  return json({settings,catalog,ranking,redemptions,history});
+  const variants=(await db.prepare("SELECT v.id,p.name||' — '||v.name AS name FROM variants v JOIN products p ON p.id=v.product_id WHERE p.store_id=? AND p.status='active' AND v.infinite_stock=0 ORDER BY p.name,v.name LIMIT 100").bind(id).all()).results;
+  return json({settings,catalog,ranking,redemptions,history,variants});
  }
  if(request.method!=="POST")return fail("Método inválido.",405);
  if(path==="/api/commerce/rewards/commands"){
@@ -38,7 +39,9 @@ export async function rewardsApi(request,env,store,body){
  if(path==="/api/commerce/rewards/catalog"){
   const name=typeof body.name==="string"?body.name.trim():"",cost=Number(body.cost);
   if(!name||name.length>80||!Number.isSafeInteger(cost)||cost<1||cost>100000000)return fail("Recompensa inválida.");
-  await db.prepare("INSERT INTO reward_catalog(id,store_id,name,cost) VALUES(?,?,?,?)").bind(crypto.randomUUID(),id,name,cost).run();return json({success:true});
+  const variant=body.variant_id?String(body.variant_id):null;
+  if(variant&&!await db.prepare("SELECT v.id FROM variants v JOIN products p ON p.id=v.product_id WHERE v.id=? AND p.store_id=? AND p.status='active' AND v.infinite_stock=0").bind(variant,id).first())return fail("Variação inválida.");
+  await db.prepare("INSERT INTO reward_catalog(id,store_id,name,cost,variant_id) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),id,name,cost,variant).run();return json({success:true});
  }
  if(path==="/api/commerce/rewards/toggle"){
   if(typeof body.active!=="boolean"||typeof body.reward_id!=="string")return fail("Dados inválidos.");
@@ -46,7 +49,7 @@ export async function rewardsApi(request,env,store,body){
  }
  if(path==="/api/commerce/rewards/fulfill"){
   if(typeof body.redemption_id!=="string")return fail("Dados inválidos.");
-  const r=await db.prepare("UPDATE reward_redemptions SET status='fulfilled' WHERE id=? AND store_id=? AND status='pending'").bind(body.redemption_id,id).run();return r.meta.changes?json({success:true}):fail("Resgate indisponível.",409);
+  const r=await db.prepare("UPDATE reward_redemptions SET status='fulfilled' WHERE id=? AND store_id=? AND status='pending' AND delivery_state='manual'").bind(body.redemption_id,id).run();return r.meta.changes?json({success:true}):fail("Resgate indisponível.",409);
  }
  return fail("Rota inválida.",404);
 }
@@ -71,7 +74,7 @@ export async function rewardsInteraction(interaction,env){
    const existing=await db.prepare("SELECT id FROM reward_redemptions WHERE id=? AND store_id=? AND customer_id=?").bind(redemptionId,store.id,customer.id).first();
    if(existing)return reply("Resgate já registrado. Aguarde o vendedor.");
    const r=await db.prepare("INSERT INTO reward_redemptions(id,store_id,customer_id,reward_id,reward_name,cost) SELECT ?,store_id,?,id,name,cost FROM reward_catalog WHERE id=? AND store_id=? AND active=1").bind(redemptionId,customer.id,rewardId,store.id).run();
-   return reply(r.meta.changes?"Resgate registrado! O vendedor realizará a entrega.":"Recompensa indisponível.");
+   return reply(r.meta.changes?"Resgate registrado! Acompanhe sua DM ou aguarde o vendedor.":"Recompensa indisponível.");
   }catch{return reply("Saldo insuficiente ou recompensa indisponível.");}
  }
  const balance=await db.prepare("SELECT coalesce(sum(points),0) AS balance,coalesce(sum(CASE WHEN kind='purchase' THEN points ELSE 0 END),0) AS earned FROM reward_ledger WHERE store_id=? AND customer_id=?").bind(store.id,customer.id).first();
