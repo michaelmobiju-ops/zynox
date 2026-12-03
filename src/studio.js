@@ -37,10 +37,11 @@ export async function studioApi(request,env){
  if(url.pathname==="/api/studio/status"&&request.method==="GET"){
   const day=new Date().toISOString().slice(0,10);
   const usage=(await env.DB.prepare("SELECT mode,count(*) AS total,sum(CASE WHEN user_id=? THEN 1 ELSE 0 END) AS own FROM studio_usage WHERE day=? GROUP BY mode").bind(user.id,day).all()).results;
-  const remaining=(mode,own,global)=>{const r=usage.find(x=>x.mode===mode);return Math.max(0,Math.min(own-(r?.own||0),global-(r?.total||0)));};
-  const configs=(await env.DB.prepare("SELECT plan,images,ideas FROM studio_plan_limits WHERE plan IN(?, 'global')").bind(plan).all()).results;
+  const remaining=(mode,own,global)=>{const r=usage.find(x=>x.mode===mode);const a=own===null?Infinity:own-(r?.own||0),b=global===null?Infinity:global-(r?.total||0),n=Math.min(a,b);return n===Infinity?null:Math.max(0,n);};
+  const configs=(await env.DB.prepare("SELECT plan,images,ideas,unlimited FROM studio_plan_limits WHERE plan IN(?, 'global')").bind(plan).all()).results;
   const limits=configs.find(r=>r.plan===plan)||{images:0,ideas:0},global=configs.find(r=>r.plan==="global")||{images:0,ideas:0};
-  return json({available:!!env.AI,plan,limits:{images:limits.images,ideas:limits.ideas},remaining:{images:remaining("image",limits.images,global.images),ideas:remaining("ideas",limits.ideas,global.ideas)},reset:"UTC"});
+  const ownImages=limits.unlimited?null:limits.images,ownIdeas=limits.unlimited?null:limits.ideas;
+  return json({available:!!env.AI,plan,limits:{images:ownImages,ideas:ownIdeas},global_cap_enabled:!global.unlimited,remaining:{images:remaining("image",ownImages,global.unlimited?null:global.images),ideas:remaining("ideas",ownIdeas,global.unlimited?null:global.ideas)},reset:"UTC"});
  }
  if(url.pathname!=="/api/studio/generate"||request.method!=="POST")return fail("Rota inválida.",404);
  if(request.headers.get("Origin")!==url.origin)return fail("Origem inválida.",403);

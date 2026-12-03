@@ -1786,7 +1786,7 @@ function renderStudio(main){
  const objects=new Set();
  const observer=new MutationObserver(()=>{if(!box.isConnected){for(const u of objects)URL.revokeObjectURL(u);observer.disconnect();}});observer.observe(main,{childList:true,subtree:true});
  function objectUrl(blob){const url=URL.createObjectURL(blob);objects.add(url);return url;}
- async function updateQuota(){try{const d=await api("/api/studio/status");if(!box.isConnected)return;available=d.available;send.disabled=!available||busy;prompt.disabled=!available||busy;quota.textContent="Hoje: "+d.remaining.images+" imagens e "+d.remaining.ideas+" ideias restantes · limite do plano: "+d.limits.images+" imagens / "+d.limits.ideas+" ideias (renovação 00:00 UTC).";}catch(e){quota.textContent=e.message;}}
+ async function updateQuota(){try{const d=await api("/api/studio/status");if(!box.isConnected)return;available=d.available;send.disabled=!available||busy;prompt.disabled=!available||busy;const fmt=n=>n===null?"Ilimitado":String(n);quota.textContent="Limite do plano: "+fmt(d.limits.images)+" imagens / "+fmt(d.limits.ideas)+" ideias. Disponível hoje: "+fmt(d.remaining.images)+" / "+fmt(d.remaining.ideas)+(d.global_cap_enabled?" · teto global ativo":"")+" (renovação 00:00 UTC).";}catch(e){quota.textContent=e.message;}}
  async function showGallery(){try{const rows=await window.ZynoxStudioGallery.list(account);if(!box.isConnected)return;for(const img of gallery.querySelectorAll("img")){URL.revokeObjectURL(img.src);objects.delete(img.src);}gallery.replaceChildren(node("h3","Minhas criações neste aparelho"),node("p","Somente itens guardados por você. Não sincroniza entre aparelhos; evite salvar em dispositivos compartilhados."),button("Limpar histórico",async()=>{if(await confirmInApp("Apagar todas as criações guardadas neste aparelho para sua conta?")){await window.ZynoxStudioGallery.clear(account);await showGallery();}}));for(const r of rows){const item=node("article",undefined,"studio-saved");if(r.blob){const url=objectUrl(r.blob),img=node("img");img.src=url;img.alt="Criação guardada";item.append(img);const a=node("a","Salvar imagem","control-button");a.href=url;a.download="zynox-studio."+ (r.blob.type==="image/png"?"png":"jpg");item.append(a,applyButton(r.blob));}else item.append(node("p",r.text));item.append(node("small",r.prompt),button("Reutilizar descrição",()=>{choose(r.mode);if(r.format)format.value=r.format;prompt.value=r.prompt;prompt.focus();}),button("Excluir",async()=>{await window.ZynoxStudioGallery.remove(account,r.id);await showGallery();},true));gallery.append(item);}}catch(e){gallery.replaceChildren(node("p","Histórico local indisponível."));}}
 
  function applyButton(blob){
@@ -1855,18 +1855,21 @@ function renderStudio(main){
 
 async function controlStudioLimits(container){
  const data=await api("/api/control/studio-limits");
- const box=panel("Limites do ZYNOX Studio","Controle diário por conta e teto global de gerações. Zero desativa aquele tipo de criação.");
- const labels={starter:"Starter",pro:"Pro",premium:"Premium",staff:"Dono e administradores (por conta)",global:"Teto global da plataforma"};
+ const box=panel("Limites do ZYNOX Studio","Premium, dono e administradores têm gerações ilimitadas por conta. O teto global de emergência é opcional.");
+ const labels={starter:"Starter",pro:"Pro",premium:"Premium",staff:"Dono e administradores",global:"Teto global de emergência"};
  const editors=[];
  for(const plan of ["starter","pro","premium","staff","global"]){
-  const row=data.limits.find(r=>r.plan===plan)||{images:0,ideas:0};
-  const images=input("Imagens","number"),ideas=input("Ideias","number");
+  const row=data.limits.find(r=>r.plan===plan)||{images:0,ideas:0,unlimited:0};
+  const fixed=["premium","staff"].includes(plan),images=input("Imagens","number"),ideas=input("Ideias","number"),unlimited=node("input");unlimited.type="checkbox";unlimited.checked=fixed||!!row.unlimited;
   images.min="0";images.max="1000";ideas.min="0";ideas.max="5000";images.step=ideas.step="1";images.value=String(row.images);ideas.value=String(row.ideas);
-  const c=node("article",undefined,"control-item");c.append(node("h3",labels[plan]),field("Imagens por dia",images),field("Pedidos de ideias por dia",ideas));box.append(c);editors.push({plan,images,ideas});
+  const c=node("article",undefined,"control-item");c.append(node("h3",labels[plan]));
+  if(fixed)c.append(node("p","Imagens e ideias ilimitadas."));
+  else{if(plan==="global")c.append(field("Sem teto global",unlimited));c.append(field("Imagens por dia",images),field("Pedidos de ideias por dia",ideas));}
+  const sync=()=>{images.disabled=ideas.disabled=unlimited.checked;};unlimited.addEventListener("change",sync);sync();box.append(c);editors.push({plan,images,ideas,unlimited});
  }
- box.append(node("p","Uso global hoje: "+(data.usage.find(r=>r.mode==="image")?.total||0)+" imagens / "+(data.usage.find(r=>r.mode==="ideas")?.total||0)+" ideias. Renovação à meia-noite UTC. Tentativas recusadas ou falhas após a reserva também consomem limite."),button("Salvar limites",async()=>{
+ box.append(node("p","Uso global hoje: "+(data.usage.find(r=>r.mode==="image")?.total||0)+" imagens / "+(data.usage.find(r=>r.mode==="ideas")?.total||0)+" ideias. Sem teto global, o consumo da Cloudflare pode gerar cobranças. Tentativas após reserva consomem a cota dos planos limitados."),button("Salvar limites",async()=>{
   if(editors.some(e=>!e.images.value.trim()||!e.ideas.value.trim()||!e.images.checkValidity()||!e.ideas.checkValidity()))throw Error("Preencha os limites com números inteiros válidos.");
-  if(!await confirmInApp("Alterar os limites do Studio? Isso afeta novas solicitações imediatamente."))return;
-  await api("/api/control/studio-limits",{limits:editors.map(e=>({plan:e.plan,images:Number(e.images.value),ideas:Number(e.ideas.value)}))});toast("Limites atualizados.",true);await renderControl("studio-limits");
+  if(!await confirmInApp("Alterar limites? Sem teto global, o consumo pode gerar cobranças."))return;
+  await api("/api/control/studio-limits",{limits:editors.map(e=>({plan:e.plan,images:Number(e.images.value),ideas:Number(e.ideas.value),unlimited:e.unlimited.checked}))});toast("Limites atualizados.",true);await renderControl("studio-limits");
  }));container.append(box);
 }
