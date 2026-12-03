@@ -1,4 +1,5 @@
-import test from "node:test";import assert from "node:assert/strict";import {validScopes,approvedWebhook,signWebhook} from "../src/public-api.js";
+import test from "node:test";import assert from "node:assert/strict";import {validScopes,approvedWebhook,signWebhook,storeWebhookAllowed} from "../src/public-api.js";
 test("scopes are exact and unique",()=>{assert.ok(validScopes(["products:read"]));assert.equal(validScopes(["orders:write"]),false);assert.equal(validScopes(["stock:read","stock:read"]),false);});
 test("webhooks require exact operator approved HTTPS URL",()=>{const url="https://example.com/events";assert.ok(approvedWebhook(url,url));assert.equal(approvedWebhook("https://example.com/other",url),false);assert.equal(approvedWebhook("http://127.0.0.1/",url),false);assert.equal(approvedWebhook(url+"?x=1",url+"?x=1"),false);});
 test("HMAC SHA256 known vector",async()=>assert.equal(await signWebhook("key","The quick brown fox jumps over the lazy dog"),"f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"));
+test("webhook approval is isolated per store",()=>{const env={API_WEBHOOK_ALLOWLIST:JSON.stringify({a:["https://example.com/events"]})};assert.equal(storeWebhookAllowed(env,"a","https://example.com/events"),true);assert.equal(storeWebhookAllowed(env,"b","https://example.com/events"),false);});

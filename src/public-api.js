@@ -17,6 +17,7 @@ export async function signWebhook(secret,message){
 }
 const webhookSecret=(env,id)=>signWebhook(env.API_WEBHOOK_SECRET,"zynox-webhook-v1:"+id);
 const webhooksConfigured=env=>typeof env.API_WEBHOOK_SECRET==="string"&&env.API_WEBHOOK_SECRET.length>=32&&!!env.API_WEBHOOK_ALLOWLIST;
+export function storeWebhookAllowed(env,storeId,url){try{const entries=JSON.parse(env.API_WEBHOOK_ALLOWLIST||"{}");return !!entries&&Object.hasOwn(entries,storeId)&&Array.isArray(entries[storeId])&&entries[storeId].some(x=>typeof x==="string"&&approvedWebhook(url,x));}catch{return false;}}
 export async function apiManagement(request,env,store,body){
  const db=env.DB,id=store.id;
  if(request.method==="GET"){
@@ -34,7 +35,7 @@ export async function apiManagement(request,env,store,body){
  }
  if(body.action==="revoke"){const r=await db.prepare("UPDATE api_credentials SET revoked_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=? AND revoked_at IS NULL").bind(body.id,id).run();return r.meta.changes?json({success:true}):fail("Credencial indisponível.",404);}
  if(body.action==="webhook_create"){
-  if(!webhooksConfigured(env)||!approvedWebhook(body.url,env.API_WEBHOOK_ALLOWLIST))return fail("Endpoint não autorizado. Solicite a configuração ao administrador da ZYNOX.",403);
+  if(!webhooksConfigured(env)||!storeWebhookAllowed(env,id,body.url))return fail("Endpoint não autorizado. Solicite a configuração ao administrador da ZYNOX.",403);
   const wid=crypto.randomUUID();
   try{await db.prepare("INSERT INTO api_webhooks(id,store_id,url) VALUES(?,?,?)").bind(wid,id,body.url).run();}catch(e){if(String(e).includes("api_webhook_cap"))return fail("Máximo de 3 webhooks ativos.",409);throw e;}
   return json({id:wid,secret:await webhookSecret(env,wid)},201);
@@ -70,10 +71,11 @@ export async function runApiWebhooks(env){
  await db.prepare("DELETE FROM api_rate WHERE minute<?").bind(Math.floor(Date.now()/60000)-1440).run();
  if(!webhooksConfigured(env))return;
  await db.prepare("UPDATE api_webhook_deliveries SET status='uncertain',updated_at=CURRENT_TIMESTAMP WHERE status='sending' AND datetime(updated_at)<datetime('now','-10 minutes')").run();
- const hooks=(await db.prepare("SELECT w.* FROM api_webhooks w JOIN stores s ON s.id=w.store_id JOIN users u ON u.id=s.owner_id WHERE w.enabled=1 AND "+eligible+" ORDER BY w.created_at LIMIT 20").all()).results;
+ const hooks=(await db.prepare("SELECT w.* FROM api_webhooks w JOIN stores s ON s.id=w.store_id JOIN users u ON u.id=s.owner_id WHERE w.enabled=1 AND "+eligible+" ORDER BY coalesce(w.last_scan_at,''),w.id LIMIT 20").all()).results;
  let sent=0;
  for(const w of hooks){
- if(!approvedWebhook(w.url,env.API_WEBHOOK_ALLOWLIST))continue;
+ await db.prepare("UPDATE api_webhooks SET last_scan_at=CURRENT_TIMESTAMP WHERE id=?").bind(w.id).run();
+ if(!storeWebhookAllowed(env,w.store_id,w.url))continue;
  for(const [event,stamp] of [["sale.paid","paid_at"],["sale.delivered","delivered_at"]]){
  const rows=(await db.prepare("SELECT o.id,o.total_cents,o.quantity,o.variant_id,o."+stamp+" event_at FROM orders o WHERE o.store_id=? AND "+paid+" AND datetime(o."+stamp+")>=datetime(?) AND datetime(o."+stamp+")>=datetime('now','-7 days') AND NOT EXISTS(SELECT 1 FROM api_webhook_deliveries d WHERE d.webhook_id=? AND d.order_id=o.id AND d.event=?) ORDER BY o."+stamp+",o.id LIMIT 3").bind(w.store_id,w.created_at,w.id,event).all()).results;
  for(const o of rows){
