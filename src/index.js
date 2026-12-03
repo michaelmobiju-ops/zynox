@@ -1,3 +1,4 @@
+import {studioApply} from "./studio-apply.js";
 import {studioApi,cleanStudioUsage} from "./studio.js";
 import {staffApi} from "./staff.js";
 import {validateProductLicense,maintainLicenseSecurity} from "./product-licenses.js";
@@ -552,6 +553,7 @@ export default {
       if (path.startsWith("/api/custom-bot/")) return customBots(request,env);
       if (path === "/api/store/channels") return storeChannels(request,env);
       if(path==="/api/v1/licenses/validate")return validateProductLicense(request,env);
+      if(path==="/api/studio/apply")return studioApply(request,env);
       if(path.startsWith("/api/studio/"))return studioApi(request,env);
       if(path.startsWith("/api/staff/"))return staffApi(request,env);
       if(path==="/staff"||path==="/staff/"||path==="/staff.html"){if(!await getSession(request,env))return redirect("/");return servePage(request,env,"/staff");}
