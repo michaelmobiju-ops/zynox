@@ -25,6 +25,7 @@ const pageNames = {
   ai: "ZYNOX AI",
   studio: "ZYNOX Studio",
   flow: "ZYNOX Flow",
+  marketing: "ZYNOX Marketing",
   shield: "ZYNOX Shield",
   reports: "ZYNOX Analytics",
   integrations: "Integrações",
@@ -908,6 +909,7 @@ function navigate(page) {
 
   if(page==="monitor"){renderMonitor(main);return;}
   if(page==="reports"){renderAnalytics(main);return;}
+  if(page==="marketing"){renderMarketing(main);return;}
   if(page==="deliveries"){renderDeliveryCenter(main);return;}
   if(page==="rewards"){renderRewards(main);return;}
   if(page==="customers"){renderCRM(main);return;}
@@ -1962,4 +1964,27 @@ function renderAnalytics(main){
  content.append(kpis,node("h3","Receita diária"),plot(d.series),ranking("Top 10 produtos",d.products,r=>r.name+" — "+r.units+" unidades · "+money(r.revenue_cents)),ranking("Top 10 clientes por receita",d.customers,r=>(r.username||"Cliente")+" — "+r.orders+" compras · "+money(r.revenue_cents)),node("p","Conversão de pedidos não é conversão de visitantes. Pagamentos confirmados no sistema podem incluir testes. Não deduz taxas, reembolsos externos ou custos."));}
  catch(e){if(seq===generation)status.textContent=e.message;}}
  box.append(presets,field("De (UTC)",from),field("Até (UTC)",to),button("Aplicar período",load),button("Exportar vendas CSV",async()=>{if(!lastQuery)throw Error("Carregue o relatório primeiro.");const r=await fetch("/api/commerce/analytics/export?"+lastQuery,{cache:"no-store"});if(!r.ok){const d=await r.json();throw Error(d.error||"Exportação indisponível.");}const url=URL.createObjectURL(await r.blob()),a=node("a");a.href=url;a.download="zynox-analytics.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}),status,content);main.append(box);setRange(30);load();
+}
+
+function renderMarketing(main){
+ const id=ZYNOX.store?.id;if(!id)return;
+ const box=panel("ZYNOX Marketing","Planeje campanhas e publique anúncios no Discord, com a identidade da sua loja.");
+ const status=node("p","Carregando..."),list=node("div"),name=input("Nome interno"),title=input("Título do anúncio"),message=node("textarea",undefined,"control-input"),image=input("URL HTTPS da arte"),channel=input("ID do canal Discord"),kind=node("select",undefined,"control-input"),coupon=node("select",undefined,"control-input"),when=input("Horário","datetime-local"),preview=node("article",undefined,"control-item");
+ const kinds={promotion:"Promoção",launch:"Lançamento",restock:"Reposição de estoque",vip:"Campanha VIP (canal dedicado)",seasonal:"Campanha sazonal"};
+ const states={draft:"Rascunho",scheduled:"Agendada",sending:"Enviando",sent:"Publicada",failed:"Falhou",uncertain:"Resultado incerto",cancelled:"Cancelada"};
+ for(const [k,v] of Object.entries(kinds))kind.append(new Option(v,k));
+ name.maxLength=80;title.maxLength=256;message.maxLength=1600;message.rows=5;image.maxLength=500;channel.maxLength=22;
+ const localTime=d=>{const t=new Date(d.getTime()-d.getTimezoneOffset()*60000);return t.toISOString().slice(0,16);};when.value=localTime(new Date(Date.now()+600000));
+ const post=b=>api("/api/commerce/marketing",{store_id:id,...b});
+ function draw(){preview.replaceChildren(node("h3",title.value||"Título do anúncio"),node("p",message.value||"Sua mensagem aparecerá aqui."));if(coupon.value)preview.append(node("p","Cupom: "+coupon.selectedOptions[0].textContent));if(image.value){try{const u=new URL(image.value);if(u.protocol==="https:"){const img=node("img");img.src=u.href;img.alt="Prévia da arte";img.referrerPolicy="no-referrer";img.style.cssText="max-width:100%;max-height:280px;object-fit:contain;border-radius:10px";preview.append(img);}}catch{}}}
+ for(const el of [title,message,image,coupon])el.addEventListener("change",draw);
+ title.addEventListener("input",draw);message.addEventListener("input",draw);
+ async function load(){try{const d=await api("/api/commerce/marketing?store="+encodeURIComponent(id));if(!box.isConnected)return;const old=coupon.value;coupon.replaceChildren(new Option("Sem cupom",""),...d.coupons.map(c=>new Option(c.code,c.id)));if(d.coupons.some(c=>c.id===old))coupon.value=old;list.replaceChildren();status.textContent=d.rows.length+" campanhas recentes.";
+ for(const m of d.rows){const c=node("article",undefined,"control-item");c.append(node("h3",m.name),node("p",kinds[m.kind]+" · "+states[m.status]),node("p",formatDate(m.scheduled_at)),node("p",m.title));if(m.code)c.append(node("p","Cupom "+m.code+" · "+m.coupon_orders+" pedidos confirmados com o código desde a publicação (não é atribuição exclusiva)."));if(m.error_code)c.append(node("p","Registro: "+m.error_code));
+ if(m.status==="sent"&&m.discord_message_id&&ZYNOX.store.guild_id){const a=node("a","Abrir anúncio no Discord");a.href="https://discord.com/channels/"+ZYNOX.store.guild_id+"/"+m.channel_id+"/"+m.discord_message_id;a.target="_blank";a.rel="noopener noreferrer";c.append(a);}
+ if(m.status==="draft")c.append(button("Agendar rascunho",async()=>{if(await confirmInApp("Autorizar publicação no canal configurado?")){await post({action:"schedule",id:m.id});await load();}}));
+ if(["draft","scheduled"].includes(m.status))c.append(button("Cancelar",async()=>{if(await confirmInApp("Cancelar campanha?")){await post({action:"cancel",id:m.id});await load();}},true));list.append(c);}
+ if(!d.rows.length)list.append(node("p","Nenhuma campanha cadastrada."));draw();}catch(e){status.textContent=e.message;}}
+ async function save(draft){const at=new Date(when.value);if(!Number.isFinite(at.getTime()))throw Error("Informe a data e hora.");if(!await confirmInApp(draft?"Salvar rascunho?":"Autorizar a publicação automática neste canal?"))return;await post({action:"create",draft,name:name.value,kind:kind.value,channel_id:channel.value.trim(),title:title.value,message:message.value,image_url:image.value,coupon_id:coupon.value,scheduled_at:at.toISOString()});toast(draft?"Rascunho salvo.":"Campanha agendada.",true);await load();}
+ box.append(node("p","Selecione um canal da própria loja. Para campanhas VIP, configure um canal exclusivo no Discord; o Marketing não altera permissões nem restringe o acesso ao cupom."),field("Nome interno",name),field("Tipo",kind),field("ID do canal",channel),field("Título",title),field("Mensagem",message),field("URL HTTPS da arte (opcional)",image),field("Cupom",coupon),field("Data e hora local do dispositivo",when),button("Criar texto no ZYNOX AI",()=>navigate("ai")),button("Criar arte no Studio",()=>navigate("studio")),node("h3","Prévia do anúncio"),preview,button("Salvar rascunho",()=>save(true)),button("Agendar publicação",()=>save(false)),node("p","Publicação verificada periodicamente. Nenhum ping automático ou reenvio de resultado incerto."),status,list);main.append(box);draw();load();
 }
