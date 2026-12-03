@@ -9,8 +9,8 @@ export function commercialInput(body){
  return {topic:body.topic,prompt};
 }
 export async function runCommercial(ai,input){
- const result=await ai.run("@cf/meta/llama-3.1-8b-instruct",{messages:[{role:"system",content:"Você é ZYNOX AI, assistente comercial para lojas digitais no Discord. Responda em português brasileiro. "+topics[input.topic]+" Use apenas informações do pedido; sinalize informações ausentes e não invente preços, estoque, garantias, funcionalidades, resultados ou dados de clientes. Não auxilie fraude, spam, comércio ilegal, evasão de regras ou violação de direitos. Não peça senhas, tokens, keys privadas nem dados pessoais. Não execute ações externas. Entregue texto pronto para revisar e copiar."},{role:"user",content:input.prompt}],max_tokens:900});
- const text=typeof result.response==="string"?result.response.trim():"";if(!text)throw Error("empty response");
+ const result=await ai.run("@cf/google/gemma-4-26b-a4b-it",{messages:[{role:"system",content:"Você é ZYNOX AI, assistente comercial para lojas digitais no Discord. Responda em português brasileiro. "+topics[input.topic]+" Use apenas informações do pedido; sinalize informações ausentes e não invente preços, estoque, garantias, funcionalidades, resultados ou dados de clientes. Não auxilie fraude, spam, comércio ilegal, evasão de regras ou violação de direitos. Não peça senhas, tokens, keys privadas nem dados pessoais. Não execute ações externas. Entregue texto pronto para revisar e copiar."},{role:"user",content:input.prompt}],max_completion_tokens:900,stream:false,store:false});
+ const value=result?.choices?.[0]?.message?.content??result?.response;const text=typeof value==="string"?value.trim():"";if(!text)throw Error("empty response");
  return text.slice(0,8000);
 }
 export async function commercialApi(request,env){

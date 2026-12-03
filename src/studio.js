@@ -17,9 +17,10 @@ export async function moderateStudio(ai,prompt){
 }
 export async function runStudioModel(ai,input){
  if(input.mode==="ideas"){
-  const result=await ai.run("@cf/meta/llama-3.1-8b-instruct",{messages:[{role:"system",content:"Você é ZYNOX Studio, assistente de branding. Responda em português brasileiro apenas com ideias criativas de nomes, slogans, identidade visual ou conceitos solicitados. Seja conciso e original. Não forneça instruções perigosas, ilegais ou de outros assuntos. Não invente verificação de marcas ou disponibilidade de nomes."},{role:"user",content:input.prompt}],max_tokens:550});
-  if(typeof result.response!=="string"||!result.response.trim())throw Error("empty");
-  return json({type:"ideas",text:result.response.trim().slice(0,6000)});
+  const result=await ai.run("@cf/google/gemma-4-26b-a4b-it",{messages:[{role:"system",content:"Você é ZYNOX Studio, assistente de branding. Responda em português brasileiro apenas com ideias criativas de nomes, slogans, identidade visual ou conceitos solicitados. Seja conciso e original. Não forneça instruções perigosas, ilegais ou de outros assuntos. Não invente verificação de marcas ou disponibilidade de nomes."},{role:"user",content:input.prompt}],max_completion_tokens:550,stream:false,store:false});
+  const text=result?.choices?.[0]?.message?.content??result?.response;
+  if(typeof text!=="string"||!text.trim())throw Error("empty");
+  return json({type:"ideas",text:text.trim().slice(0,6000)});
  }
  const result=await ai.run("@cf/black-forest-labs/flux-1-schnell",{prompt:"Create a professional "+formats[input.format]+". Safe, non-explicit creative artwork for a digital store or Discord bot. User design brief: "+input.prompt,steps:8});
  if(typeof result.image!=="string"||result.image.length>8000000)throw Error("invalid image");
