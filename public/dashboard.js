@@ -30,6 +30,7 @@ const pageNames = {
   developerapi: "ZYNOX API",
   backup: "ZYNOX Backup",
   migration: "ZYNOX Migration",
+  giveaways: "ZYNOX Giveaways",
   shield: "ZYNOX Shield",
   reports: "ZYNOX Analytics",
   integrations: "Integrações",
@@ -920,6 +921,7 @@ function navigate(page) {
   if(page==="developerapi"){renderDeveloperApi(main);return;}
   if(page==="backup"){renderBackup(main);return;}
   if(page==="migration"){renderMigration(main);return;}
+  if(page==="giveaways"){renderGiveaways(main);return;}
   if(page==="deliveries"){renderDeliveryCenter(main);return;}
   if(page==="rewards"){renderRewards(main);return;}
   if(page==="customers"){renderCRM(main);return;}
@@ -2096,4 +2098,24 @@ function renderMigration(main){
  file.onchange=async()=>{reset();const rev=revision;csv="";const f=file.files?.[0];if(!f)return;if(f.size>100000){status.textContent="O arquivo deve ter até 100 KB.";file.value="";return;}const text=await f.text();if(rev!==revision)return;csv=text;status.textContent="Arquivo selecionado: "+f.name;};
  box.append(node("p","Até 50 registros por arquivo e 25 produtos. Use preços em centavos: 1990 = R$ 19,90. Não importe o exemplo de key sem substituí-lo."),field("Tipo de importação",kind),cf,vf,button("Baixar modelo CSV",downloadTemplate),exportLink,field("Arquivo CSV",file),preview,commit,status,report,node("p","Nenhuma key será exibida na prévia ou exportada. Duplicatas são verificadas dentro da variação, inclusive estoque vendido. Licenças gerenciadas pela ZYNOX devem ser importadas pelo módulo License."));main.append(box);sync();
  Promise.all([api("/api/commerce/migration?store="+encodeURIComponent(id)),api("/api/store/channels?store="+encodeURIComponent(id))]).then(([d,c])=>{if(!box.isConnected)return;variant.append(...d.variants.map(v=>new Option(v.product+" / "+v.name,v.id)));channel.append(...(c.channels||[]).filter(v=>v.available).map(v=>new Option(v.name||v.id,v.id)));ready=true;preview.disabled=false;status.textContent=d.stock_configured?"Pronto para importar.":"Catálogo disponível; estoque exige configuração da criptografia.";}).catch(e=>status.textContent=e.message);
+}
+
+function renderGiveaways(main){
+ const id=ZYNOX.store?.id;if(!id)return;
+ const box=panel("ZYNOX Giveaways","Sorteios gratuitos com participação única por conta, requisitos de cargo e seleção aleatória.");
+ const title=input("Nome do sorteio"),prize=node("textarea",undefined,"control-input"),channel=node("select",undefined,"control-input"),role=input("ID do cargo opcional"),count=input("Vencedores","number"),ends=input("Encerramento","datetime-local"),status=node("p","Carregando..."),list=node("div");
+ title.maxLength=150;prize.maxLength=800;role.maxLength=22;count.min="1";count.max="10";count.value="1";count.step="1";
+ const localDate=new Date(Date.now()+86400000);ends.value=new Date(localDate.getTime()-localDate.getTimezoneOffset()*60000).toISOString().slice(0,16);
+ const labels={publishing:"Publicando",open:"Aberto",closed:"Encerrado",cancelled:"Cancelado",uncertain:"Publicação incerta"};
+ const results={pending:"Aguardando anúncio",sending:"Enviando",sent:"Publicado",failed:"Falha no anúncio",uncertain:"Envio incerto"};
+ const post=b=>api("/api/commerce/giveaways",{store_id:id,...b});
+ async function load(){try{const d=await api("/api/commerce/giveaways?store="+encodeURIComponent(id));if(!box.isConnected)return;list.replaceChildren();status.textContent=d.rows.length+" sorteios recentes.";
+ for(const g of d.rows){const c=node("article",undefined,"control-item");c.append(node("h3",g.title),node("p",g.prize),node("p",labels[g.status]+" · "+g.participants+" participantes · "+g.winner_count+" vagas"),node("p","Encerramento: "+formatDate(g.ends_at)));
+ if(g.status==="closed"){c.append(node("p","Resultado: "+results[g.result_status]));const w=d.winners.filter(w=>w.giveaway_id===g.id);for(const x of w)c.append(node("p",x.position+"º — Discord ID "+x.discord_id));if(!w.length)c.append(node("p","Nenhum vencedor elegível."));}
+ if(g.message_id&&ZYNOX.store.guild_id){const a=node("a","Abrir no Discord");a.href="https://discord.com/channels/"+ZYNOX.store.guild_id+"/"+g.channel_id+"/"+g.message_id;a.target="_blank";a.rel="noopener noreferrer";c.append(a);}
+ if(g.status==="open")c.append(button("Cancelar",async()=>{if(await confirmInApp("Cancelar este sorteio? Novas participações serão bloqueadas, mas o anúncio original permanecerá no Discord.")){await post({action:"cancel",id:g.id});await load();}},true));list.append(c);}
+ if(!d.rows.length)list.append(node("p","Nenhum sorteio criado."));}catch(e){status.textContent=e.message;}}
+ const publish=button("Publicar sorteio gratuito",async()=>{const at=new Date(ends.value);if(!Number.isFinite(at.getTime())||!count.value||!count.checkValidity())throw Error("Confira data e quantidade de vencedores.");if(!await confirmInApp("Publicar o sorteio no canal selecionado? Confirme que o prêmio e os requisitos são legítimos, gratuitos e permitidos."))return;await post({action:"create",confirm:"PUBLICAR",title:title.value,prize:prize.value,channel_id:channel.value,role_id:role.value.trim(),winner_count:Number(count.value),ends_at:at.toISOString()});toast("Sorteio publicado.",true);await load();});publish.disabled=true;
+ box.append(node("p","Não exija pagamento ou compra para participar. Cabe ao vendedor verificar as regras aplicáveis à promoção e entregar o prêmio. O cargo, se informado, é verificado no momento da participação."),field("Título",title),field("Prêmio e regras",prize),field("Canal autorizado",channel),field("Cargo necessário (opcional)",role),field("Número de vencedores",count),field("Encerramento (horário do dispositivo)",ends),publish,node("p","Até cinco sorteios ativos por loja e 5.000 contas por sorteio. Resultados são publicados periodicamente, sem reenvio automático se houver dúvida sobre o envio."),status,list);main.append(box);
+ api("/api/store/channels?store="+encodeURIComponent(id)).then(d=>{if(!box.isConnected)return;channel.append(...(d.channels||[]).filter(c=>c.available).map(c=>new Option(c.name||c.id,c.id)));publish.disabled=!channel.options.length;}).catch(e=>status.textContent=e.message);load();
 }
