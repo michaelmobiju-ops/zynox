@@ -1,3 +1,4 @@
+import {unifiedChat} from "./unified-chat.js";
 import {publicPlans} from "./plans.js";
 import {inviteInteraction,syncInviteRoles} from "./invites.js";
 import {giveawayInteraction,runGiveaways} from "./giveaways.js";
@@ -612,6 +613,7 @@ export default {
         }
         return json({error:"Método não permitido."},405);
       }
+      if(path.startsWith("/api/chat/"))return unifiedChat(request,env);
       if(path.startsWith("/api/ai/"))return commercialApi(request,env);
 
       // STATUS DO SERVIDOR

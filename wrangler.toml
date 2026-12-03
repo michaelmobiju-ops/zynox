@@ -57,3 +57,10 @@ namespace_id = "1004"
 [ratelimits.simple]
 limit = 1
 period = 60
+
+[[ratelimits]]
+name = "CHAT_RATE_LIMITER"
+namespace_id = "1005"
+[ratelimits.simple]
+limit = 6
+period = 60
