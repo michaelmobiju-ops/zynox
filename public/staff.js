@@ -1,0 +1,19 @@
+const stores=document.getElementById("stores"),work=document.getElementById("work"),status=document.getElementById("status");
+const modules={sales:"Vendas",inventory:"Estoque",tickets:"Tickets",crm:"CRM",licenses:"Licenças",marketing:"Marketing"};
+const labels={id:"ID",status:"Status",total_cents:"Valor",created_at:"Data",product_name:"Produto",variant_name:"Variação",available:"Disponíveis",subject:"Assunto",label:"Produto",key_hint:"Final da key",expires_at:"Vencimento",device_limit:"Limite de dispositivos",code:"Cupom",active:"Ativo",username:"Cliente",discord_id:"Discord",purchases:"Compras",spent_cents:"Total gasto",last_paid:"Última compra",tags_json:"Tags"};
+const el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
+const btn=(text,fn)=>{const b=el("button",text);b.onclick=async()=>{b.disabled=true;try{await fn();}catch(e){status.textContent=e.message;}finally{b.disabled=false;}};return b;};
+async function api(path,body){const res=await fetch("/api/staff/"+path,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{cache:"no-store"});const d=await res.json();if(!res.ok)throw Error(d.error||"Operação indisponível.");return d;}
+let generation=0;
+function display(row){const c=el("article");for(const [k,v] of Object.entries(row)){if(!labels[k]||v==null)continue;let value=v;if(k.endsWith("_cents"))value=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(v/100);if(k==="active")value=v?"Sim":"Não";c.append(el("p",labels[k]+": "+value));}return c;}
+async function open(s,mod,page=0,q=""){const seq=++generation;work.replaceChildren(el("h2",s.name+" — "+modules[mod]));const query="store="+encodeURIComponent(s.store_id);
+ const d=await api("work/"+mod+"?"+query+"&page="+page+"&q="+encodeURIComponent(q));if(seq!==generation)return;
+ if(mod==="crm"){const search=el("input");search.placeholder="Pesquisar nome, ID ou tag";search.value=q;work.append(search,btn("Pesquisar",()=>open(s,mod,0,search.value)));}
+ for(const row of d.rows||[]){const c=display(row);if(mod==="crm")c.append(btn("Perfil",async()=>{const g=++generation;const p=await api("work/crm?"+query+"&customer="+encodeURIComponent(row.id));if(g!==generation)return;work.replaceChildren(el("h2",p.customer.username||"Cliente"),display(p.customer),btn("Voltar",()=>open(s,mod,page,q)));const tags=el("input");tags.value=JSON.parse(p.profile?.tags_json||"[]").join(", ");const notes=el("textarea");notes.value=p.profile?.notes||"";if(s.permissions.includes("crm.edit"))work.append(el("p","Tags"),tags,el("p","Observações"),notes,btn("Salvar",async()=>{await api("work/crm",{store_id:s.store_id,customer_id:row.id,tags:tags.value.split(",").map(x=>x.trim()).filter(Boolean),notes:notes.value});status.textContent="Perfil salvo.";}));for(const o of p.orders)work.append(display(o));}));work.append(c);}
+ if(!(d.rows||[]).length)work.append(el("p","Nenhum registro."));
+ if(mod==="crm"){if(page>0)work.append(btn("Anterior",()=>open(s,mod,page-1,q)));if((page+1)*50<d.total)work.append(btn("Próxima",()=>open(s,mod,page+1,q)));}
+}
+async function load(){generation++;work.replaceChildren();const d=await api("mine");stores.replaceChildren();status.textContent="Acesso limitado às permissões concedidas pelo proprietário.";if(!d.stores.length)stores.append(el("p","Nenhum convite ou vínculo ativo."));
+ for(const s of d.stores){const c=el("article");c.append(el("h2",s.name),el("p",s.department+" · "+s.role_name));if(s.status==="invited")c.append(btn("Aceitar convite",async()=>{await api("accept",{store_id:s.store_id});await load();}));else for(const [key,label] of Object.entries(modules)){if(s.permissions.includes(key+".read"))c.append(btn(label,()=>open(s,key)));}stores.append(c);}
+}
+load().catch(e=>status.textContent=e.message);

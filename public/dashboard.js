@@ -17,6 +17,7 @@ const pageNames = {
   rewards: "ZYNOX Rewards",
   productlicenses: "ZYNOX License",
   whitelabel: "ZYNOX White Label",
+  staff: "ZYNOX Staff",
   tickets: "Tickets",
   payments: "Pagamentos",
   gateways: "Gateways e bancos",
@@ -905,6 +906,7 @@ function navigate(page) {
   if(page==="customers"){renderCRM(main);return;}
   if(page==="productlicenses"){renderProductLicenses(main);return;}
   if(page==="whitelabel"){renderWhiteLabel(main);return;}
+  if(page==="staff"){renderStaff(main);return;}
 
   if (page === "control") {
     renderControl();
@@ -1739,4 +1741,26 @@ function renderWhiteLabel(main){
  for(const [key,el] of Object.entries(fields))box.append(field(labels[key],el));
  box.append(node("h3","Prévia"),preview,button("Salvar identidade",async()=>{await api("/api/commerce/branding",{store_id:id,...Object.fromEntries(Object.entries(fields).map(([k,e])=>[k,e.value]))});status.textContent="Identidade salva.";toast("Identidade atualizada.",true);}),button("Personalizar perfil do bot",()=>navigate("bot")),status);main.append(box);draw();
  api("/api/commerce/branding?store="+encodeURIComponent(id)).then(d=>{if(d.branding)for(const [k,e] of Object.entries(fields))e.value=d.branding[k]|| (k==="accent"?"#C084FC":"");status.textContent="Personalização de identidade.";draw();}).catch(e=>status.textContent=e.message);
+}
+
+function renderStaff(main){
+ const id=ZYNOX.store?.id;if(!id)return;
+ const box=panel("ZYNOX Staff","Convide funcionários pelo ID Discord e defina o acesso à loja.");
+ const status=node("p","Carregando..."),list=node("div"),history=node("div"),form=node("div");
+ const labels={"sales.read":"Consultar vendas","inventory.read":"Consultar estoque","tickets.read":"Consultar tickets","crm.read":"Consultar CRM","crm.edit":"Editar tags e observações do CRM","licenses.read":"Consultar licenças (sem keys)","marketing.read":"Consultar cupons"};
+ const post=b=>api("/api/staff/manage",{store_id:id,...b});
+ let config;
+ function editor(member){
+ const target=input("ID Discord"),role=input("Nome do cargo"),dep=select(config.departments.map(x=>[x,x]));
+ target.value=member?.discord_id||"";target.disabled=!!member;role.value=member?.role_name||"";dep.value=member?.department||config.departments[0];
+ const checks=config.permissions.map(p=>{const c=node("input");c.type="checkbox";c.checked=!!member?.permissions.includes(p);return [p,c];});
+ const wrap=node("div");wrap.append(field("ID Discord",target),field("Cargo",role),field("Departamento",dep),...checks.map(([p,c])=>field(labels[p],c)),button(member?"Salvar permissões":"Enviar convite",async()=>{await post({action:member?"edit":"invite",discord_id:target.value.trim(),role_name:role.value,department:dep.value,permissions:checks.filter(([p,c])=>c.checked).map(([p])=>p)});toast(member?"Permissões atualizadas.":"Convite criado. Envie o endereço /staff ao funcionário.",true);await load();}));return wrap;
+ }
+ async function load(){try{
+ config=await api("/api/staff/manage?store="+encodeURIComponent(id));if(!box.isConnected)return;
+ form.replaceChildren(editor());list.replaceChildren();history.replaceChildren();status.textContent=config.members.length+" funcionários e convites registrados.";
+ for(const m of config.members){const c=node("article",undefined,"control-item");c.append(node("h3",m.role_name+" · "+m.status),node("p",m.discord_id+" · "+m.department),node("p",m.permissions.map(p=>labels[p]).join(" · ")||"Sem permissões"));if(m.status!=="removed"){const edit=node("div");c.append(button("Editar",()=>{edit.replaceChildren(editor(m));}),edit);if(["active","suspended"].includes(m.status))c.append(button(m.status==="active"?"Suspender":"Reativar",async()=>{await post({action:m.status==="active"?"suspend":"resume",discord_id:m.discord_id});await load();}));c.append(button("Remover",async()=>{if(await confirmInApp("Remover acesso à loja?")){await post({action:"remove",discord_id:m.discord_id});await load();}},true));}list.append(c);}
+ for(const a of config.history)history.append(node("p",a.username+" · "+a.action+" · "+formatDate(a.created_at)));
+ }catch(e){status.textContent=e.message;}}
+ const link=node("a","Abrir painel do funcionário");link.href="/staff";box.append(link,node("p","O convite expira em 7 dias. O funcionário deve entrar com a conta Discord convidada."),form,status,list,node("h3","Auditoria (últimos 100 registros)"),history);main.append(box);load();
 }
