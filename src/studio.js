@@ -29,13 +29,18 @@ export async function runStudioModel(ai,input){
 }
 export async function studioApi(request,env){
  const user=await getSession(request,env);if(!user)return fail("Autenticação necessária.",401);
- if(!["owner","admin"].includes(user.role)&&!await env.DB.prepare("SELECT id FROM subscriptions WHERE user_id=? AND status='active' AND (lifetime=1 OR datetime(expires_at)>datetime('now'))").bind(user.id).first())return fail("Assinatura necessária.",403);
+ const privileged=["owner","admin"].includes(user.role);
+ const subscription=privileged?null:await env.DB.prepare("SELECT plan FROM subscriptions WHERE user_id=? AND status='active' AND (lifetime=1 OR datetime(expires_at)>datetime('now'))").bind(user.id).first();
+ if(!privileged&&!subscription)return fail("Assinatura necessária.",403);
+ const plan=privileged?"staff":subscription.plan;
  const url=new URL(request.url);
  if(url.pathname==="/api/studio/status"&&request.method==="GET"){
   const day=new Date().toISOString().slice(0,10);
   const usage=(await env.DB.prepare("SELECT mode,count(*) AS total,sum(CASE WHEN user_id=? THEN 1 ELSE 0 END) AS own FROM studio_usage WHERE day=? GROUP BY mode").bind(user.id,day).all()).results;
   const remaining=(mode,own,global)=>{const r=usage.find(x=>x.mode===mode);return Math.max(0,Math.min(own-(r?.own||0),global-(r?.total||0)));};
-  return json({available:!!env.AI,limits:{images:3,ideas:10},remaining:{images:remaining("image",3,10),ideas:remaining("ideas",10,50)},reset:"UTC"});
+  const configs=(await env.DB.prepare("SELECT plan,images,ideas FROM studio_plan_limits WHERE plan IN(?, 'global')").bind(plan).all()).results;
+  const limits=configs.find(r=>r.plan===plan)||{images:0,ideas:0},global=configs.find(r=>r.plan==="global")||{images:0,ideas:0};
+  return json({available:!!env.AI,plan,limits:{images:limits.images,ideas:limits.ideas},remaining:{images:remaining("image",limits.images,global.images),ideas:remaining("ideas",limits.ideas,global.ideas)},reset:"UTC"});
  }
  if(url.pathname!=="/api/studio/generate"||request.method!=="POST")return fail("Rota inválida.",404);
  if(request.headers.get("Origin")!==url.origin)return fail("Origem inválida.",403);
@@ -44,7 +49,7 @@ export async function studioApi(request,env){
  const input=studioInput(body);if(!input)return fail("Escolha o modo e descreva seu pedido em até 1.500 caracteres.");
  const day=new Date().toISOString().slice(0,10);
  try{await env.DB.prepare("INSERT INTO studio_usage(id,user_id,day,mode) VALUES(?,?,?,?)").bind(crypto.randomUUID(),user.id,day,input.mode).run();}
- catch(e){if(String(e).includes("studio_daily_limit"))return fail("Limite diário do Studio atingido. Tente novamente após a renovação diária.",429);throw e;}
+ catch(e){if(String(e).includes("studio_access_denied"))return fail("Acesso ao Studio indisponível.",403);if(String(e).includes("studio_daily_limit"))return fail("Limite diário do Studio atingido. Tente novamente após a renovação diária.",429);throw e;}
  try{if(!await moderateStudio(env.AI,input.prompt))return fail("Pedido não permitido pelas regras de conteúdo do Studio.",422);return await runStudioModel(env.AI,input);}catch{return fail("Não foi possível gerar o conteúdo agora. Confira a disponibilidade e os limites da IA.",502);}
 }
 export async function cleanStudioUsage(env){await env.DB.prepare("DELETE FROM studio_usage WHERE id IN(SELECT id FROM studio_usage WHERE day<date('now','-30 days') LIMIT 500)").run();}
