@@ -25,6 +25,7 @@ const pageNames = {
   ai: "ZYNOX AI",
   studio: "ZYNOX Studio",
   flow: "ZYNOX Flow",
+  shield: "ZYNOX Shield",
   reports: "Relatórios",
   integrations: "Integrações",
   plans: "Planos",
@@ -1282,6 +1283,7 @@ function navigate(page) {
 
   if(page==="ai"){renderCommercialAI(main);return;}
   if(page==="flow"){renderFlowPanel(main);return;}
+  if(page==="shield"){renderShieldPanel(main);return;}
   if (page === "support") {
     const box=panel("Suporte ZYNOX","Precisa de ajuda? Entre no servidor oficial da ZYNOX e abra um ticket para falar com nossa equipe.");
     box.append(node("p","Você também poderá entrar em contato diretamente pelo WhatsApp quando o número oficial for configurado."));
@@ -1912,4 +1914,21 @@ function renderFlowPanel(main){
   if(!d.runs.length)history.append(node("p","Nenhuma execução registrada."));
  }catch(e){status.textContent=e.message;}}
  box.append(node("p","1. Escolha o gatilho. 2. Defina a condição. 3. Selecione a ação e escreva a mensagem."),field("Nome",name),field("Quando acontecer",trigger),condition,field("Executar ação",action),channelField,field("Mensagem",template),node("p","Variáveis disponíveis: {produto}, {variacao}, {valor}, {estoque}, {pedido}."),node("h3","Prévia"),preview,button("Criar automação",async()=>{if(!threshold.value.trim()||!threshold.checkValidity())throw Error("Condição inválida.");const value=Number(threshold.value);await post({action:"create",name:name.value,trigger_type:trigger.value,threshold:trigger.value==="low_stock"?value:Math.round(value*100),action_type:action.value,channel_id:channel.value.trim(),template:template.value});toast("Automação criada.",true);name.value="";await load();}),node("p","As regras são verificadas periodicamente. Estoque baixo gera no máximo um aviso por variação, regra e dia. Envios incertos não são repetidos automaticamente."),status,list,node("h3","Histórico de execução"),history);main.append(box);refresh();load();
+}
+
+function renderShieldPanel(main){
+ const id=ZYNOX.store?.id;if(!id)return;
+ const box=panel("ZYNOX Shield","Proteja novas compras, controle reservas e gerencie a blacklist desta loja.");
+ const status=node("p","Carregando..."),list=node("div"),events=node("div");
+ const attempts=input("Tentativas","number"),pending=input("Pedidos","number"),discord=input("ID Discord"),reason=input("Motivo");
+ attempts.min="1";attempts.max="30";attempts.step="1";pending.min="1";pending.max="20";pending.step="1";reason.maxLength=200;
+ const post=b=>api("/api/commerce/shield",{store_id:id,...b});
+ const labels={blacklist:"Conta bloqueada",attempt_limit:"Excesso de tentativas",pending_limit:"Limite de pedidos pendentes"};
+ async function load(){try{const d=await api("/api/commerce/shield?store="+encodeURIComponent(id));if(!box.isConnected)return;attempts.value=d.settings.attempt_limit;pending.value=d.settings.pending_limit;list.replaceChildren();events.replaceChildren();status.textContent=d.blacklist.length+" bloqueios exibidos · "+d.events.length+" registros recentes.";
+ for(const b of d.blacklist){const c=node("article",undefined,"control-item");c.append(node("h3",b.discord_id),node("p",b.reason),node("p",formatDate(b.created_at)),button("Desbloquear",async()=>{if(!await confirmInApp("Desbloquear esta conta para novas compras?"))return;await post({action:"unblock",discord_id:b.discord_id});await load();}));list.append(c);}
+ if(!d.blacklist.length)list.append(node("p","Nenhum usuário bloqueado."));
+ for(const e of d.events)events.append(node("p",e.discord_id+" · "+(labels[e.reason]||e.reason)+" · "+formatDate(e.created_at)));
+ if(!d.events.length)events.append(node("p","Nenhum evento recente."));
+ }catch(e){status.textContent=e.message;}}
+ box.append(node("h3","Proteção de compras"),field("Tentativas por conta a cada janela de 10 minutos",attempts),field("Máximo de pedidos pendentes por cliente",pending),button("Salvar proteção",async()=>{if(!attempts.value||!pending.value||!attempts.checkValidity()||!pending.checkValidity())throw Error("Confira os limites.");await post({action:"settings",attempt_limit:Number(attempts.value),pending_limit:Number(pending.value)});toast("Proteção atualizada.",true);await load();}),node("h3","Blacklist"),field("ID do usuário Discord",discord),field("Motivo interno",reason),button("Bloquear novas compras",async()=>{if(!await confirmInApp("Bloquear novas compras deste usuário nesta loja? Pedidos existentes não serão cancelados."))return;await post({action:"block",discord_id:discord.value.trim(),reason:reason.value});discord.value=reason.value="";await load();}),status,list,node("h3","Eventos de segurança — últimos 30 dias"),events,node("p","O Shield bloqueia novas compras e reservas; não cancela pedidos pagos, não bane membros do servidor e não confirma pagamentos."));main.append(box);load();
 }
