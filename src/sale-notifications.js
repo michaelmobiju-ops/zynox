@@ -1,3 +1,4 @@
+import {getBranding,brandEmbed} from "./branding.js";
 import {botTokenForStore} from "./custom-bots.js";
 export async function announceSale(env,orderId){
   let row;
@@ -16,7 +17,7 @@ export async function announceSale(env,orderId){
   };
   const embed=templates[row.template]||templates.classic;
   if(row.image_url)embed.image={url:row.image_url};
-  return sendSaleNotification(row,botToken,embed);
+  return sendSaleNotification(row,botToken,brandEmbed(embed,await getBranding(env,row.store_id),{accent:true,sale:true,banner:true}));
 }
 
 // Discord deduplicates enforced nonces for the same author within a short window.

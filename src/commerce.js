@@ -1,3 +1,4 @@
+import {brandingApi,getBranding,brandEmbed} from "./branding.js";
 import {productLicenseApi} from "./product-licenses.js";
 import {crmApi} from "./crm.js";
 import {rewardsApi} from "./rewards.js";
@@ -21,6 +22,7 @@ export async function commerce(request,env,storeChannels){
  if(!store)return fail("Loja não encontrada.",404);
  const call=(p,opts={})=>fetch("https://discord.com/api/v10"+p,{...opts,headers:{Authorization:"Bot "+env.DISCORD_BOT_TOKEN,"Content-Type":"application/json"},signal:AbortSignal.timeout(8000)});
  const list=async(sql,...args)=>(await env.DB.prepare(sql).bind(...args).all()).results;
+ if(path==="/api/commerce/branding")return brandingApi(request,env,store,body);
  if(path==="/api/commerce/product-licenses"||path.startsWith("/api/commerce/product-licenses/"))return productLicenseApi(request,env,store,body);
  if(path==="/api/commerce/crm"||path.startsWith("/api/commerce/crm/"))return crmApi(request,env,store,body);
  if(path==="/api/commerce/rewards"||path.startsWith("/api/commerce/rewards/"))return rewardsApi(request,env,store,body);
@@ -192,7 +194,7 @@ export async function commerce(request,env,storeChannels){
   const check=await storeChannels(new Request(url.origin+"/api/store/channels?store="+encodeURIComponent(store.id),{headers:{Cookie:request.headers.get("Cookie")||""}}),env);
   if(!check.ok||!(await check.json()).channels?.some(c=>c.id===p.channel_id&&c.available))return fail("Canal não autorizado.",403);
   const embed={title:p.name,description:p.description||undefined,color:parseInt(p.color.slice(1),16),...(p.image_url?{image:{url:p.image_url}}:{})};
-  const payload={embeds:[embed],allowed_mentions:{parse:[]},components:[{type:1,components:[{type:2,style:1,label:p.button_text,custom_id:"buy:"+p.id,disabled:false}]}]};
+  const payload={embeds:[brandEmbed(embed,await getBranding(env,store.id))],allowed_mentions:{parse:[]},components:[{type:1,components:[{type:2,style:1,label:p.button_text,custom_id:"buy:"+p.id,disabled:false}]}]};
   const locked=await env.DB.prepare("UPDATE products SET status='publishing' WHERE id=? AND store_id=? AND status IN ('draft','active')").bind(p.id,store.id).run();
   if(!locked.meta.changes)return fail("Publicação em andamento ou requer revisão.",409);
   let response;

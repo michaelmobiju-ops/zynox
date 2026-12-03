@@ -16,6 +16,7 @@ const pageNames = {
   customers: "ZYNOX CRM",
   rewards: "ZYNOX Rewards",
   productlicenses: "ZYNOX License",
+  whitelabel: "ZYNOX White Label",
   tickets: "Tickets",
   payments: "Pagamentos",
   gateways: "Gateways e bancos",
@@ -903,6 +904,7 @@ function navigate(page) {
   if(page==="rewards"){renderRewards(main);return;}
   if(page==="customers"){renderCRM(main);return;}
   if(page==="productlicenses"){renderProductLicenses(main);return;}
+  if(page==="whitelabel"){renderWhiteLabel(main);return;}
 
   if (page === "control") {
     renderControl();
@@ -1724,4 +1726,17 @@ function renderProductLicenses(main){
  if(page>0)pager.append(button("Anterior",()=>{page--;return load();}));if((page+1)*50<d.total)pager.append(button("Próxima",()=>{page++;return load();}));
  }catch(e){status.textContent=e.message;}}
  box.append(field("Produto",label),field("Quantidade (1–50)",qty),field("Vitalícia",life),field("Validade em dias",days),field("Dispositivos (1–20)",limit),field("Variação para entrega automática (somente vitalícias)",variant),button("Gerar keys",async()=>{const d=await post("create",{label:label.value,quantity:Number(qty.value),days:Number(days.value),device_limit:Number(limit.value),lifetime:life.checked,variant_id:variant.value});output.hidden=!d.keys.length;output.value=d.keys.join("\n");toast(d.quantity+" keys criadas.",true);await load();}),field("Importar keys existentes (até 25)",importKeys),button("Importar",async()=>{const d=await post("import",{label:label.value,days:Number(days.value),device_limit:Number(limit.value),lifetime:life.checked,variant_id:variant.value,keys:importKeys.value.split(/\r?\n/).map(k=>k.trim()).filter(Boolean)});importKeys.value="";toast(d.quantity+" keys importadas.",true);await load();}),node("p","Copie as keys geradas agora. Não serão exibidas novamente."),output,button("Copiar keys geradas",async()=>{if(!output.value)throw Error("Gere as keys primeiro.");await navigator.clipboard.writeText(output.value);toast("Keys copiadas.",true);}),node("h3","API de validação"),node("p","POST /api/v1/licenses/validate — JSON: key, account_id e device_id. A primeira conta fica vinculada permanentemente; reset de dispositivos não troca a conta. O seu servidor deve enviar o ID autenticado da conta e Authorization: Bearer com a credencial abaixo. Nunca coloque a credencial no aplicativo do cliente."),button("Gerar / substituir credencial de API",async()=>{if(!await confirmInApp("Gerar credencial? A anterior deixará de funcionar."))return;const d=await post("credential",{confirm:true});credential.hidden=false;credential.value=d.token;}),credential,button("Copiar credencial",async()=>{if(!credential.value)throw Error("Gere a credencial primeiro.");await navigator.clipboard.writeText(credential.value);toast("Credencial copiada.",true);}),field("Buscar",search),button("Pesquisar",()=>{page=0;return load();}),button("Exportar inventário CSV (sem keys completas)",async()=>{const r=await fetch("/api/commerce/product-licenses/export?store="+encodeURIComponent(id)+"&q="+encodeURIComponent(search.value),{cache:"no-store"});if(!r.ok)throw Error("Exportação indisponível.");const url=URL.createObjectURL(await r.blob()),a=node("a");a.href=url;a.download="zynox-licenses.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}),button("Atualizar segurança",loadSecurity),security,status,list,pager);main.append(box);load();loadSecurity();
+}
+
+function renderWhiteLabel(main){
+ const id=ZYNOX.store?.id;if(!id)return;
+ const box=panel("ZYNOX White Label","Personalize a identidade da sua loja e mensagens.");
+ const fields={display_name:input("Nome comercial"),accent:input("Cor","color"),footer:input("Rodapé"),banner_url:input("https://...","url"),delivery_message:input("Mensagem de confirmação"),sale_title:input("Título de venda")};
+ fields.accent.value="#C084FC";const preview=node("article",undefined,"control-item"),status=node("p","Carregando...");
+ function draw(){preview.replaceChildren(node("h3",fields.sale_title.value||"Nova venda confirmada!"),node("p",fields.display_name.value||ZYNOX.store.name),node("p",fields.delivery_message.value||"Pagamento confirmado!"),node("p","Produto: exemplo · Sua key: ••••"),node("p",fields.footer.value));preview.style.borderLeft="4px solid "+fields.accent.value;}
+ for(const el of Object.values(fields))el.addEventListener("input",draw);
+ const labels={display_name:"Nome comercial",accent:"Cor principal",footer:"Rodapé das mensagens",banner_url:"Banner HTTPS",delivery_message:"Mensagem de entrega",sale_title:"Título de anúncio de venda"};
+ for(const [key,el] of Object.entries(fields))box.append(field(labels[key],el));
+ box.append(node("h3","Prévia"),preview,button("Salvar identidade",async()=>{await api("/api/commerce/branding",{store_id:id,...Object.fromEntries(Object.entries(fields).map(([k,e])=>[k,e.value]))});status.textContent="Identidade salva.";toast("Identidade atualizada.",true);}),button("Personalizar perfil do bot",()=>navigate("bot")),status);main.append(box);draw();
+ api("/api/commerce/branding?store="+encodeURIComponent(id)).then(d=>{if(d.branding)for(const [k,e] of Object.entries(fields))e.value=d.branding[k]|| (k==="accent"?"#C084FC":"");status.textContent="Personalização de identidade.";draw();}).catch(e=>status.textContent=e.message);
 }

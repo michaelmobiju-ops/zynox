@@ -432,3 +432,5 @@ CREATE TABLE IF NOT EXISTS license_validation_denials(
 );
 CREATE INDEX IF NOT EXISTS license_validation_denials_age ON license_validation_denials(minute);
 CREATE INDEX IF NOT EXISTS product_licenses_expiry ON product_licenses(status,expires_at);
+
+CREATE TABLE IF NOT EXISTS store_branding(store_id TEXT PRIMARY KEY REFERENCES stores(id),display_name TEXT NOT NULL DEFAULT '',accent TEXT NOT NULL DEFAULT '#C084FC',footer TEXT NOT NULL DEFAULT '',banner_url TEXT NOT NULL DEFAULT '',delivery_message TEXT NOT NULL DEFAULT '',sale_title TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
