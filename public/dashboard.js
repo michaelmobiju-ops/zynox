@@ -29,6 +29,7 @@ const pageNames = {
   marketplace: "ZYNOX Marketplace",
   developerapi: "ZYNOX API",
   backup: "ZYNOX Backup",
+  migration: "ZYNOX Migration",
   shield: "ZYNOX Shield",
   reports: "ZYNOX Analytics",
   integrations: "Integrações",
@@ -918,6 +919,7 @@ function navigate(page) {
   if(page==="marketplace"){renderMarketplace(main);return;}
   if(page==="developerapi"){renderDeveloperApi(main);return;}
   if(page==="backup"){renderBackup(main);return;}
+  if(page==="migration"){renderMigration(main);return;}
   if(page==="deliveries"){renderDeliveryCenter(main);return;}
   if(page==="rewards"){renderRewards(main);return;}
   if(page==="customers"){renderCRM(main);return;}
@@ -2072,4 +2074,26 @@ function renderBackup(main){
  }catch(e){status.textContent=e.message;}
  }
  box.append(node("p","Backups automáticos diários quando ativados, com retenção de sete dias. Arquivos manuais e pré-restauração permanecem até a exclusão. Máximo de 30 arquivos por loja."),field("Backup automático diário",automatic),save,create,status,node("p","Os arquivos incluem configurações, produtos, variações, automações e estoque disponível já criptografado. A restauração direta é limitada à identidade visual, limites de segurança e apresentação de produtos existentes. Não há importação de arquivos externos nesta versão."),list);main.append(box);load();
+}
+
+function renderMigration(main){
+ const id=ZYNOX.store?.id;if(!id)return;
+ const box=panel("ZYNOX Migration","Importe catálogos e estoque por CSV, com validação antes de salvar.");
+ const kind=node("select",undefined,"control-input"),variant=node("select",undefined,"control-input"),channel=node("select",undefined,"control-input"),file=node("input"),status=node("p","Carregando..."),report=node("div");
+ kind.append(new Option("Produtos e variações","products"),new Option("Keys de estoque","stock"));file.type="file";file.accept=".csv,text/csv";let csv="",validated=false,ready=false,revision=0;
+ const post=b=>api("/api/commerce/migration",{store_id:id,...b});
+ const cf=field("Canal para os novos produtos",channel),vf=field("Variação de estoque finito",variant);
+ const reset=()=>{revision++;validated=false;commit.disabled=true;report.replaceChildren();};
+ function sync(){cf.hidden=kind.value!=="products";vf.hidden=kind.value!=="stock";reset();}
+ function downloadTemplate(){const data=kind.value==="products"?'nome;descricao;variacao;preco_centavos\r\nProduto exemplo;Descricao;Mensal;1990\r\nProduto exemplo;Descricao;Anual;9990\r\n':'key\r\nEXEMPLO-SUBSTITUA-ANTES-DE-IMPORTAR\r\n';const u=URL.createObjectURL(new Blob(["\uFEFF"+data],{type:"text/csv;charset=utf-8"})),a=node("a");a.href=u;a.download="modelo-"+kind.value+".csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);}
+ const exportLink=node("a","Exportar catálogo CSV");exportLink.href="/api/commerce/migration?"+new URLSearchParams({store:id,export:"products"});exportLink.download="zynox-catalogo.csv";
+ function payload(action){return {action,kind:kind.value,channel_id:channel.value,variant_id:variant.value,csv,...(action==="import"?{confirm:"IMPORTAR"}:{})};}
+ function renderReport(d){report.replaceChildren(node("h3",d.valid?"Validação aprovada":"Corrija os erros do arquivo"));for(const e of d.errors||[])report.append(node("p",(e.line?"Registro "+e.line+": ":"")+e.error));for(const r of d.preview||[])report.append(node("p",r.name?r.name+" — "+r.variants+" variação(ões)":"Registro "+r.line+" — "+r.status));}
+ const preview=button("Validar e pré-visualizar",async()=>{if(!ready||!csv)throw Error("Selecione um arquivo CSV.");reset();const rev=revision,d=await post(payload("preview"));if(rev!==revision||!box.isConnected)return;renderReport(d);validated=d.valid;commit.disabled=!validated;});
+ const commit=button("Confirmar importação",async()=>{if(!validated||!csv)throw Error("Valide o arquivo primeiro.");const rev=revision;if(!await confirmInApp("Importar os registros validados? Novos produtos serão rascunhos. Keys serão inseridas apenas na variação escolhida."))return;if(rev!==revision||!validated)return;const d=await post(payload("import"));if(rev!==revision)return;reset();if(!d.imported){renderReport(d);return;}csv="";file.value="";status.textContent=d.partial?"Importação concluída com itens ignorados por alterações simultâneas: "+d.changed+"/"+d.expected+" registros.":"Importação concluída: "+d.changed+" registros gravados.";});
+ commit.disabled=preview.disabled=true;
+ kind.onchange=()=>{csv="";file.value="";sync();};channel.onchange=variant.onchange=reset;
+ file.onchange=async()=>{reset();const rev=revision;csv="";const f=file.files?.[0];if(!f)return;if(f.size>100000){status.textContent="O arquivo deve ter até 100 KB.";file.value="";return;}const text=await f.text();if(rev!==revision)return;csv=text;status.textContent="Arquivo selecionado: "+f.name;};
+ box.append(node("p","Até 50 registros por arquivo e 25 produtos. Use preços em centavos: 1990 = R$ 19,90. Não importe o exemplo de key sem substituí-lo."),field("Tipo de importação",kind),cf,vf,button("Baixar modelo CSV",downloadTemplate),exportLink,field("Arquivo CSV",file),preview,commit,status,report,node("p","Nenhuma key será exibida na prévia ou exportada. Duplicatas são verificadas dentro da variação, inclusive estoque vendido. Licenças gerenciadas pela ZYNOX devem ser importadas pelo módulo License."));main.append(box);sync();
+ Promise.all([api("/api/commerce/migration?store="+encodeURIComponent(id)),api("/api/store/channels?store="+encodeURIComponent(id))]).then(([d,c])=>{if(!box.isConnected)return;variant.append(...d.variants.map(v=>new Option(v.product+" / "+v.name,v.id)));channel.append(...(c.channels||[]).filter(v=>v.available).map(v=>new Option(v.name||v.id,v.id)));ready=true;preview.disabled=false;status.textContent=d.stock_configured?"Pronto para importar.":"Catálogo disponível; estoque exige configuração da criptografia.";}).catch(e=>status.textContent=e.message);
 }
