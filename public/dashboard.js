@@ -1791,15 +1791,17 @@ function renderStudio(main){
  const box=node("section",undefined,"zynox-chat-app");box.dataset.module="ai";
  const tutorial=node("section",undefined,"studio-tutorial");
  tutorial.append(node("h3","Como funciona"));
- const steps=node("ol");for(const step of ["Escreva normalmente no chat. A IA considera as últimas mensagens desta conversa.","Para criar imagens, toque em Gerar imagem e escolha o formato, ou peça explicitamente para criar um logo, banner ou imagem.","Os pedidos de imagem retornam apenas a arte. Textos e ideias retornam texto.","As conversas e imagens são salvas automaticamente neste navegador, separadas por conta. Não sincronizam entre aparelhos. Não envie senhas, tokens, keys ou dados pessoais; as mensagens são processadas pela Cloudflare Workers AI."])steps.append(node("li",step));tutorial.append(steps);
+ const steps=node("ol");for(const step of ["Escreva normalmente no chat. A IA considera as últimas mensagens desta conversa.","Para criar imagens, toque em +, escolha o formato e a qualidade ou peça diretamente no chat. Alta qualidade usa FLUX.2 Dev; o modo rápido consome menos franquia.","Os pedidos de imagem retornam apenas a arte. Textos e ideias retornam texto.","As conversas e imagens são salvas automaticamente neste navegador, separadas por conta. Não sincronizam entre aparelhos. Não envie senhas, tokens, keys ou dados pessoais; as mensagens são processadas pela Cloudflare Workers AI."])steps.append(node("li",step));tutorial.append(steps);
  const examples=node("div",undefined,"studio-actions"),tabs=node("div",undefined,"studio-actions");
  const chat=node("div",undefined,"studio-chat");chat.setAttribute("aria-label","Conversa criativa");chat.setAttribute("role","log");
  const prompt=node("textarea",undefined,"control-input studio-prompt");prompt.rows=1;prompt.maxLength=2000;prompt.setAttribute("aria-label","Enviar uma mensagem");
  const status=node("p","Verificando disponibilidade...", "studio-status");status.setAttribute("role","status");
  const format=node("select",undefined,"control-input");for(const [value,label] of [["avatar","Avatar / Logo — quadrado"],["banner","Banner — horizontal 5:2"],["portrait","Poster — vertical 9:16"],["square","Post — quadrado"],["image","Imagem livre"]])format.append(new Option(label,value));
  const formatField=field("Formato da imagem",format);
+ const quality=node("select",undefined,"control-input");quality.append(new Option("Alta qualidade · FLUX.2 Dev","quality"),new Option("Rápido · FLUX.1 Schnell","fast"));const qualityField=field("Qualidade da imagem",quality);
  let mode="ideas",available=false,busy=false,checking=false,loadingHistory=true,thread=crypto.randomUUID(),title="",saveFailed=false;const history=[];
- const imageRequest=s=>/^(?:por favor[, ]+)?(?:crie|gere|faça|desenhe|produza|quero criar|quero gerar|quero)\s+(?:(?:um|uma|o|a)\s+)?(?:imagem|banner|logo(?:tipo)?|arte|avatar|foto de perfil|pôster|poster)\b/i.test(s.trim());
+ const inferShape=s=>/banner|capa|horizontal/i.test(s)?"banner":/pôster|poster|cartaz|story|vertical|9:16/i.test(s)?"portrait":/logo|avatar|foto de perfil|logotipo/i.test(s)?"avatar":/post|quadrad/i.test(s)?"square":"image";
+ const imageRequest=s=>/^(?:por favor[, ]+)?(?:crie|gere|faça|desenhe|produza|quero criar|quero gerar|quero)\s+(?:(?:um|uma|o|a)\s+)?(?:imagem|banner|logo(?:tipo)?|arte|avatar|foto(?: de perfil)?|pôster|poster|cartaz|post|ilustração|desenho)\b/i.test(s.trim());
  function syncComposer(){prompt.disabled=busy||loadingHistory;send.disabled=busy||checking||loadingHistory;send.textContent=busy?"…":"↑";send.setAttribute("aria-label",busy?"Gerando resposta":"Enviar mensagem");}
  const quota=node("p","","studio-status"),gallery=node("section",undefined,"studio-gallery"),account=ZYNOX.user?.id;
  const objects=new Set(),chatObjects=new Set();
@@ -1885,7 +1887,7 @@ function renderStudio(main){
  historyBar.append(field("Histórico de conversas",historySelect),button("Nova conversa",()=>openThread("")),button("Excluir conversa",async()=>{if(busy||loadingHistory||!historySelect.value)return;if(!await confirmInApp("Excluir esta conversa e suas imagens deste aparelho?"))return;await storage.remove(account,thread);await openThread("");},true));
 
  const imageTab=button("Gerar imagem",()=>choose("image")),ideaTab=button("Conversar",()=>choose("ideas"));
- function choose(next){mode=next;imageTab.setAttribute("aria-pressed",String(mode==="image"));ideaTab.setAttribute("aria-pressed",String(mode==="ideas"));formatField.hidden=mode!=="image";prompt.placeholder=mode==="image"?"Descreva a imagem...":"Enviar uma mensagem";}
+ function choose(next){mode=next;imageTab.setAttribute("aria-pressed",String(mode==="image"));ideaTab.setAttribute("aria-pressed",String(mode==="ideas"));formatField.hidden=mode!=="image";qualityField.hidden=mode!=="image";prompt.placeholder=mode==="image"?"Descreva a imagem...":"Enviar uma mensagem";}
  tabs.append(ideaTab,imageTab);examples.append(button("Exemplo de logo",()=>{choose("image");format.value="avatar";prompt.value="Crie um logo minimalista de bot Discord com uma letra Z, roxo neon, preto e brilho discreto.";prompt.focus();}),button("Exemplo de banner",()=>{choose("image");format.value="banner";prompt.value="Crie um banner futurista para uma loja digital, preto e dourado, com iluminação cinematográfica e elementos centralizados.";prompt.focus();}),button("Exemplo de nomes",()=>{choose("ideas");prompt.value="Sugira 10 nomes curtos, modernos e memoráveis para um bot de vendas no Discord.";prompt.focus();}));
  function addMessage(who,value){const item=node("article",undefined,"studio-message "+who);item.append(node("p",value));chat.append(item);chat.scrollTop=chat.scrollHeight;return item;}
  async function formatImage(blob,kind){
@@ -1899,17 +1901,17 @@ function renderStudio(main){
   }finally{bitmap.close();}
  }
  const send=button("Enviar",async()=>{
-  if(busy||checking||loadingHistory)return;const message=prompt.value.trim(),kind=mode==="image"||imageRequest(message)?"image":"ideas",shape=mode==="image"?format.value:/banner/i.test(message)?"banner":"avatar";if(!message){status.textContent="Descreva o que deseja criar.";prompt.focus();return;}if(!available&&!(await updateQuota()))return;
-  busy=true;const started=performance.now(),currentThread=thread,created=Date.now();title=title||message;const currentTitle=title,userRecord={id:crypto.randomUUID(),role:"user",content:message,created};syncComposer();renderRecord(userRecord);prompt.value="";resizePrompt();status.textContent=kind==="image"?"Gerando imagem...":"ZYNOX AI está respondendo...";
+  if(busy||checking||loadingHistory)return;const message=prompt.value.trim(),kind=mode==="image"||imageRequest(message)?"image":"ideas",shape=mode==="image"?format.value:inferShape(message),profile=quality.value;if(!message){status.textContent="Descreva o que deseja criar.";prompt.focus();return;}if(!available&&!(await updateQuota()))return;
+  busy=true;const started=performance.now(),currentThread=thread,created=Date.now();title=title||message;const currentTitle=title,userRecord={id:crypto.randomUUID(),role:"user",content:message,created};syncComposer();renderRecord(userRecord);prompt.value="";resizePrompt();status.textContent=kind==="image"?(profile==="quality"?"Criando imagem em alta qualidade...":"Gerando imagem rápida..."):"ZYNOX AI está respondendo...";
   try{
    await persist(currentThread,userRecord,currentTitle);
-   const res=await fetch("/api/chat/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:kind,format:shape,prompt:message,history:history.slice(-6).map(m=>({role:m.role,content:m.content.slice(0,1800)}))})});
+   const res=await fetch("/api/chat/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:kind,format:shape,quality:kind==="image"?profile:undefined,prompt:message,history:history.slice(-6).map(m=>({role:m.role,content:m.content.slice(0,1800)}))})});
    if(!res.ok){const error=await res.json();throw Error(error.error||"Geração indisponível.");}
    let record;
    if(kind==="image"){
     if(!res.headers.get("Content-Type")?.startsWith("image/"))throw Error("Resposta de imagem inválida.");
-    const blob=await formatImage(await res.blob(),shape);
-    record={id:crypto.randomUUID(),role:"assistant",blob,format:shape,created:Math.max(Date.now(),created+1)};
+    const raw=await res.blob();const blob=res.headers.get("X-Zynox-Image-Quality")==="quality"?raw:await formatImage(raw,shape);
+    record={id:crypto.randomUUID(),role:"assistant",blob,format:shape,quality:profile,created:Math.max(Date.now(),created+1)};
    }else{const data=await res.json();if(data.type!=="ideas"||typeof data.text!=="string")throw Error("Resposta inesperada.");record={id:crypto.randomUUID(),role:"assistant",content:data.text,created:Math.max(Date.now(),created+1)};history.push({role:"user",content:message},{role:"assistant",content:data.text});if(history.length>8)history.splice(0,history.length-8);}
    if(box.isConnected)renderRecord(record);
    await persist(currentThread,record,currentTitle);
@@ -1925,7 +1927,7 @@ function renderStudio(main){
  const oldGallery=node("details");oldGallery.append(node("summary","Criações salvas anteriormente"),gallery);
  const help=node("details");help.append(node("summary","Como funciona"),tutorial);
  optionPopup.append(node("h3","Opções da IA"),quota,help,oldGallery,button("Verificar conexão",async()=>{if(!busy&&!checking&&await updateQuota()){status.textContent="Conexão disponível.";options.open=false;}}));options.append(optionSummary,optionPopup);top.append(historyMenu,brand,options);
- const tools=node("details",undefined,"zynox-chat-menu zynox-chat-tools"),plus=node("summary","+");plus.setAttribute("aria-label","Ferramentas de criação");const toolsPopup=node("div",undefined,"zynox-chat-popup");toolsPopup.append(node("h3","Criar com IA"),tabs,formatField,examples);tools.append(plus,toolsPopup);
+ const tools=node("details",undefined,"zynox-chat-menu zynox-chat-tools"),plus=node("summary","+");plus.setAttribute("aria-label","Ferramentas de criação");const toolsPopup=node("div",undefined,"zynox-chat-popup");toolsPopup.append(node("h3","Criar com IA"),tabs,formatField,qualityField,node("small","Alta qualidade utiliza mais da franquia gratuita; escolha Rápido para economizar."),examples);tools.append(plus,toolsPopup);
  for(const menu of [historyMenu,options,tools])menu.addEventListener("toggle",()=>{if(menu.open)for(const other of [historyMenu,options,tools])if(other!==menu)other.open=false;});
  historySelect.addEventListener("change",()=>{if(!busy)historyMenu.open=false;});historyBar.addEventListener("click",e=>{if(e.target.closest("button")?.textContent==="Nova conversa"&&!busy)historyMenu.open=false;});
  for(const item of examples.querySelectorAll("button"))item.addEventListener("click",()=>{tools.open=false;resizePrompt();});
@@ -2228,6 +2230,6 @@ async function controlAIConnection(container){
  const d=await api("/api/control/ai"),box=panel("Conexão das IAs","Diagnóstico exclusivo do DONO. Os testes executam chamadas reais ao provedor e podem consumir cota ou gerar cobrança.");
  box.append(node("p","Workers AI: "+(d.binding?"Binding conectado (modelos ainda não testados)":"Não configurado")),node("p","R2 de imagens: "+(d.media?"Conectado":"Não configurado")),node("p","Limitador de diagnóstico: "+(d.diagnostics?"Configurado":"Indisponível")));
  const labels={moderation:"Moderação de conteúdo",text:"Texto comercial e ideias",image:"Geração de imagens"};
- for(const [mode,model] of Object.entries(d.models)){const c=node("article",undefined,"control-item"),status=node("p","Não testado nesta sessão."),run=button("Testar modelo",async()=>{if(!await confirmInApp("Executar teste real? A chamada consome a franquia do Workers AI."))return;status.textContent="Testando...";try{const r=await api("/api/control/ai",{mode});status.textContent=(r.ok?"Teste aprovado":"Falha: "+r.error)+" · "+r.duration_ms+" ms";}catch(e){status.textContent=e.message;}});run.disabled=!d.binding||!d.diagnostics;c.append(node("h3",labels[mode]),node("p",model),status,run);box.append(c);}
+ for(const [mode,model] of Object.entries(d.models)){const c=node("article",undefined,"control-item"),status=node("p","Não testado nesta sessão."),run=button("Testar modelo",async()=>{if(!await confirmInApp("Executar teste real? A chamada consome a franquia do Workers AI."))return;status.textContent="Testando...";try{const r=await api("/api/control/ai",{mode});status.textContent=(r.ok?"Teste aprovado":"Falha: "+r.error)+" · "+r.duration_ms+" ms";}catch(e){status.textContent=e.message;}});run.disabled=!d.binding||!d.diagnostics;c.append(node("h3",labels[mode]||"Imagem — rápida"),node("p",model),status,run);box.append(c);}
  box.append(node("p","Execute um teste por minuto. O diagnóstico não envia dados de clientes e não publica conteúdo."),button("Limites do Studio",()=>renderControl("studio-limits")));container.append(box);
 }

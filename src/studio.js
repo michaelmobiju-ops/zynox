@@ -1,3 +1,4 @@
+import {generateImage,imageQuality,ImagePolicyError} from "./image-generation.js";
 import {getSession} from "./auth.js";
 const json=(x,status=200)=>Response.json(x,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const fail=(error,status=400)=>json({error},status);
@@ -5,8 +6,8 @@ const formats={avatar:"square avatar or logo for a Discord bot, centered readabl
 export function studioInput(body){
  if(!body||typeof body.prompt!=="string"||!["image","ideas"].includes(body.mode))return null;
  const prompt=body.prompt.trim();if(!prompt||prompt.length>1500)return null;
- if(body.mode==="image"&&!Object.hasOwn(formats,body.format))return null;
- return {prompt,mode:body.mode,format:body.mode==="image"?body.format:null};
+ if(body.mode==="image"&&(!Object.hasOwn(formats,body.format)||!imageQuality(body.quality)))return null;
+ return {prompt,mode:body.mode,format:body.mode==="image"?body.format:null,...(body.mode==="image"&&body.quality!==undefined?{quality:imageQuality(body.quality)}:{})};
 }
 export async function moderateStudio(ai,prompt){
  const r=await ai.run("@cf/meta/llama-guard-3-8b",{messages:[{role:"user",content:prompt}],max_tokens:64,temperature:0});
@@ -22,11 +23,7 @@ export async function runStudioModel(ai,input){
   if(typeof text!=="string"||!text.trim())throw Error("empty");
   return json({type:"ideas",text:text.trim().slice(0,6000)});
  }
- const result=await ai.run("@cf/black-forest-labs/flux-1-schnell",{prompt:"Create a professional "+formats[input.format]+". Safe, non-explicit creative artwork for a digital store or Discord bot. User design brief: "+input.prompt,steps:8});
- if(typeof result.image!=="string"||result.image.length>8000000)throw Error("invalid image");
- const bytes=Uint8Array.from(atob(result.image),c=>c.charCodeAt(0));
- if(bytes.length<3||bytes[0]!==255||bytes[1]!==216||bytes[2]!==255)throw Error("invalid image");
- return new Response(bytes,{headers:{"Content-Type":"image/jpeg","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+ return generateImage(ai,input,moderateStudio);
 }
 export function studioDatabaseError(e){return /no such table|no such column|has no column named/i.test(String(e?.message||e));}
 export async function studioApi(request,env){
@@ -56,6 +53,6 @@ export async function studioApi(request,env){
  const day=new Date().toISOString().slice(0,10);
  try{await env.DB.prepare("INSERT INTO studio_usage(id,user_id,day,mode) VALUES(?,?,?,?)").bind(crypto.randomUUID(),user.id,day,input.mode).run();}
  catch(e){if(studioDatabaseError(e))return fail("Banco da IA não atualizado. Verifique as migrações D1.",503);if(String(e).includes("studio_access_denied"))return fail("Acesso ao Studio indisponível.",403);if(String(e).includes("studio_daily_limit"))return fail("Limite diário do Studio atingido. Tente novamente após a renovação diária.",429);throw e;}
- try{if(!await moderateStudio(env.AI,input.prompt))return fail("Pedido não permitido pelas regras de conteúdo do Studio.",422);const response=await runStudioModel(env.AI,input);if(input.mode==="ideas"){const result=await response.clone().json();if(!await moderateStudio(env.AI,result.text))return fail("A resposta não pôde ser disponibilizada.",422);}return response;}catch{return fail("Não foi possível gerar o conteúdo agora. Confira a disponibilidade e os limites da IA.",502);}
+ try{if(!await moderateStudio(env.AI,input.prompt))return fail("Pedido não permitido pelas regras de conteúdo do Studio.",422);const response=await runStudioModel(env.AI,input);if(input.mode==="ideas"){const result=await response.clone().json();if(!await moderateStudio(env.AI,result.text))return fail("A resposta não pôde ser disponibilizada.",422);}return response;}catch(e){if(e instanceof ImagePolicyError)return fail("Pedido não permitido pelas regras de conteúdo do Studio.",422);return fail("Não foi possível gerar o conteúdo agora. Confira a disponibilidade e os limites da IA.",502);}
 }
 export async function cleanStudioUsage(env){await env.DB.prepare("DELETE FROM studio_usage WHERE id IN(SELECT id FROM studio_usage WHERE day<date('now','-30 days') LIMIT 500)").run();}

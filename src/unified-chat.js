@@ -1,15 +1,16 @@
+import {imageModels,imageQuality,ImagePolicyError} from "./image-generation.js";
 import {getSession} from "./auth.js";
 import {studioApi,studioDatabaseError,moderateStudio,runStudioModel} from "./studio.js";
 const json=(x,status=200)=>Response.json(x,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const fail=(error,status=400)=>json({error},status);
-export const models={text:"@cf/google/gemma-4-26b-a4b-it",image:"@cf/black-forest-labs/flux-1-schnell",moderation:"@cf/meta/llama-guard-3-8b"};
+export const models={text:"@cf/google/gemma-4-26b-a4b-it",image:imageModels.quality,image_fast:imageModels.fast,moderation:"@cf/meta/llama-guard-3-8b"};
 export const workersAIReady=env=>typeof env.AI?.run==="function";
 const shapes={avatar:"1024x1024",square:"1024x1024",banner:"1536x1024",portrait:"1024x1536",image:"1024x1024"};
 export function chatInput(b){
  if(!b||!["ideas","image"].includes(b.mode)||typeof b.prompt!=="string"||!b.prompt.trim()||b.prompt.length>2000)return null;
- if(b.mode==="image"&&(!Object.hasOwn(shapes,b.format)||b.prompt.trim().length>1500))return null;
+ if(b.mode==="image"&&(!Object.hasOwn(shapes,b.format)||!imageQuality(b.quality)||b.prompt.trim().length>1500))return null;
  const history=b.history??[];if(!Array.isArray(history)||history.length>8||history.some(m=>!m||!["user","assistant"].includes(m.role)||typeof m.content!=="string"||m.content.length>2000)||history.reduce((n,m)=>n+m.content.length,0)>12000)return null;
- return {mode:b.mode,prompt:b.prompt.trim(),format:b.format,history};
+ return {mode:b.mode,prompt:b.prompt.trim(),format:b.format,quality:b.mode==="image"?imageQuality(b.quality):undefined,history};
 }
 export function responseBudget(prompt){
  const s=prompt.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
@@ -48,5 +49,5 @@ export async function unifiedChat(request,env){
  const r=await generateWorkersAI(env.AI,b);
  if(b.mode==="ideas"&&!await moderateStudio(env.AI,(await r.clone().json()).text))return fail("A resposta não pôde ser disponibilizada.",422);
  return r;
- }catch(e){if(providerQuotaError(e))return fail("Limite de processamento da Cloudflare atingido. Tente novamente mais tarde ou após a renovação diária.",429);console.warn("workers_ai_chat_failed",{error:e?.name});return fail("Não foi possível obter resposta do Workers AI. Confira Conexão IA no CONTROL.",502);}
+ }catch(e){if(e instanceof ImagePolicyError)return fail("Pedido não permitido pelas regras de conteúdo.",422);if(providerQuotaError(e))return fail("Limite de processamento da Cloudflare atingido. Tente novamente mais tarde ou após a renovação diária.",429);console.warn("workers_ai_chat_failed",{error:e?.name});return fail("Não foi possível obter resposta do Workers AI. Confira Conexão IA no CONTROL.",502);}
 }
