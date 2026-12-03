@@ -40,3 +40,6 @@ period = 60
 
 [triggers]
 crons = ["*/5 * * * *"]
+
+[ai]
+binding = "AI"

@@ -1,3 +1,4 @@
+import {studioApi,cleanStudioUsage} from "./studio.js";
 import {staffApi} from "./staff.js";
 import {validateProductLicense,maintainLicenseSecurity} from "./product-licenses.js";
 import {deliverRewards} from "./reward-delivery.js";
@@ -135,7 +136,7 @@ async function storeChannels(request,env) {
 }
 
 export default {
-  async scheduled(controller,env,ctx){ctx.waitUntil(recordHealth(env));ctx.waitUntil(recoverPaidOrders(env));ctx.waitUntil(releaseExpiredCoupons(env));ctx.waitUntil(accrueRewards(env).then(()=>syncVipRoles(env)));ctx.waitUntil(deliverRewards(env));ctx.waitUntil(maintainLicenseSecurity(env));},
+  async scheduled(controller,env,ctx){ctx.waitUntil(recordHealth(env));ctx.waitUntil(recoverPaidOrders(env));ctx.waitUntil(releaseExpiredCoupons(env));ctx.waitUntil(accrueRewards(env).then(()=>syncVipRoles(env)));ctx.waitUntil(deliverRewards(env));ctx.waitUntil(maintainLicenseSecurity(env));ctx.waitUntil(cleanStudioUsage(env));},
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -551,6 +552,7 @@ export default {
       if (path.startsWith("/api/custom-bot/")) return customBots(request,env);
       if (path === "/api/store/channels") return storeChannels(request,env);
       if(path==="/api/v1/licenses/validate")return validateProductLicense(request,env);
+      if(path.startsWith("/api/studio/"))return studioApi(request,env);
       if(path.startsWith("/api/staff/"))return staffApi(request,env);
       if(path==="/staff"||path==="/staff/"||path==="/staff.html"){if(!await getSession(request,env))return redirect("/");return servePage(request,env,"/staff");}
       if (path.startsWith("/api/commerce/")) return commerce(request,env,storeChannels);
