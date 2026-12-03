@@ -1,3 +1,4 @@
+import {analyticsApi} from "./analytics.js";
 import {shieldApi} from "./shield.js";
 import {flowApi} from "./flow.js";
 import {brandingApi,getBranding,brandEmbed} from "./branding.js";
@@ -24,6 +25,7 @@ export async function commerce(request,env,storeChannels){
  if(!store)return fail("Loja não encontrada.",404);
  const call=(p,opts={})=>fetch("https://discord.com/api/v10"+p,{...opts,headers:{Authorization:"Bot "+env.DISCORD_BOT_TOKEN,"Content-Type":"application/json"},signal:AbortSignal.timeout(8000)});
  const list=async(sql,...args)=>(await env.DB.prepare(sql).bind(...args).all()).results;
+ if(path==="/api/commerce/analytics"||path==="/api/commerce/analytics/export")return analyticsApi(request,env,store);
  if(path==="/api/commerce/shield")return shieldApi(request,env,store,body);
  if(path==="/api/commerce/flow")return flowApi(request,env,store,body);
  if(path==="/api/commerce/branding")return brandingApi(request,env,store,body);

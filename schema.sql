@@ -503,3 +503,6 @@ BEGIN
  SELECT CASE WHEN EXISTS(SELECT 1 FROM customers c JOIN shield_blacklist b ON b.store_id=c.store_id AND b.discord_id=c.discord_id WHERE c.id=NEW.customer_id AND c.store_id=NEW.store_id) THEN RAISE(ABORT,'shield_blocked') END;
  SELECT CASE WHEN (SELECT count(*) FROM orders o WHERE o.store_id=NEW.store_id AND o.customer_id=NEW.customer_id AND o.status='pending' AND (datetime(o.created_at)>datetime('now','-10 minutes') OR EXISTS(SELECT 1 FROM manual_pix_orders m WHERE m.order_id=o.id AND m.status='pending') OR EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.status='pending')))>=COALESCE((SELECT pending_limit FROM shield_settings WHERE store_id=NEW.store_id),3) AND NOT EXISTS(SELECT 1 FROM orders WHERE id=NEW.id) THEN RAISE(ABORT,'shield_pending_limit') END;
 END;
+
+CREATE INDEX IF NOT EXISTS analytics_orders_paid ON orders(store_id,paid_at);
+CREATE INDEX IF NOT EXISTS analytics_orders_created ON orders(store_id,created_at);
