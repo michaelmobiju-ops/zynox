@@ -1796,12 +1796,13 @@ function renderStudio(main){
  const status=node("p","Verificando disponibilidade...", "studio-status");status.setAttribute("role","status");
  const format=node("select",undefined,"control-input");for(const [value,label] of [["avatar","Avatar / Logo — quadrado"],["banner","Banner — horizontal 5:2"],["portrait","Poster — vertical 9:16"],["square","Post — quadrado"],["image","Imagem livre"]])format.append(new Option(label,value));
  const formatField=field("Formato da imagem",format);
- let mode="image",available=false,busy=false;
+ let mode="image",available=false,busy=false,checking=false;
+ function syncComposer(){prompt.disabled=busy;send.disabled=busy||checking;send.textContent=busy?"Gerando...":"Enviar";}
  const quota=node("p","","studio-status"),gallery=node("section",undefined,"studio-gallery"),account=ZYNOX.user?.id;
  const objects=new Set();
  const observer=new MutationObserver(()=>{if(!box.isConnected){for(const u of objects)URL.revokeObjectURL(u);observer.disconnect();}});observer.observe(main,{childList:true,subtree:true});
  function objectUrl(blob){const url=URL.createObjectURL(blob);objects.add(url);return url;}
- async function updateQuota(){try{const d=await api("/api/studio/status");if(!box.isConnected)return;available=d.available;send.disabled=!available||busy;prompt.disabled=!available||busy;const fmt=n=>n===null?"Ilimitado":String(n);quota.textContent="Limite do plano: "+fmt(d.limits.images)+" imagens / "+fmt(d.limits.ideas)+" ideias. Disponível hoje: "+fmt(d.remaining.images)+" / "+fmt(d.remaining.ideas)+(d.global_cap_enabled?" · teto global ativo":"")+" (renovação 00:00 UTC).";}catch(e){quota.textContent=e.message;}}
+ async function updateQuota(){checking=true;syncComposer();try{const d=await api("/api/studio/status");if(!box.isConnected)return;available=d.available;const fmt=n=>n===null?"Ilimitado":String(n);quota.textContent="Limite do plano: "+fmt(d.limits.images)+" imagens / "+fmt(d.limits.ideas)+" ideias. Disponível hoje: "+fmt(d.remaining.images)+" / "+fmt(d.remaining.ideas)+(d.global_cap_enabled?" · teto global ativo":"")+" (renovação 00:00 UTC).";if(!available)status.textContent="Workers AI indisponível. Confira a vinculação AI.";return available;}catch(e){available=false;quota.textContent="Não foi possível consultar as cotas.";status.textContent=e.message;return false;}finally{checking=false;syncComposer();}}
  async function showGallery(){try{const rows=await window.ZynoxStudioGallery.list(account);if(!box.isConnected)return;for(const img of gallery.querySelectorAll("img")){URL.revokeObjectURL(img.src);objects.delete(img.src);}gallery.replaceChildren(node("h3","Minhas criações neste aparelho"),node("p","Somente itens guardados por você. Não sincroniza entre aparelhos; evite salvar em dispositivos compartilhados."),button("Limpar histórico",async()=>{if(await confirmInApp("Apagar todas as criações guardadas neste aparelho para sua conta?")){await window.ZynoxStudioGallery.clear(account);await showGallery();}}));for(const r of rows){const item=node("article",undefined,"studio-saved");if(r.blob){const url=objectUrl(r.blob),img=node("img");img.src=url;img.alt="Criação guardada";item.append(img);const a=node("a","Salvar imagem","control-button");a.href=url;a.download="zynox-studio."+ (r.blob.type==="image/png"?"png":"jpg");item.append(a,applyButton(r.blob));}else item.append(node("p",r.text));item.append(node("small",r.prompt),button("Reutilizar descrição",()=>{choose(r.mode);if(r.format)format.value=r.format;prompt.value=r.prompt;prompt.focus();}),button("Excluir",async()=>{await window.ZynoxStudioGallery.remove(account,r.id);await showGallery();},true));gallery.append(item);}}catch(e){gallery.replaceChildren(node("p","Histórico local indisponível."));}}
 
  function applyButton(blob){
@@ -1844,8 +1845,8 @@ function renderStudio(main){
   }finally{bitmap.close();}
  }
  const send=button("Enviar",async()=>{
-  if(busy||!available)return;const message=prompt.value.trim(),kind=mode,shape=format.value;if(!message)throw Error("Descreva o que deseja criar.");
-  busy=true;prompt.disabled=true;addMessage("studio-user",message);prompt.value="";status.textContent=kind==="image"?"Gerando imagem...":"Preparando ideias...";
+  if(busy||checking)return;const message=prompt.value.trim(),kind=mode,shape=format.value;if(!message){status.textContent="Descreva o que deseja criar.";prompt.focus();return;}if(!available&&!(await updateQuota()))return;
+  busy=true;syncComposer();addMessage("studio-user",message);prompt.value="";status.textContent=kind==="image"?"Gerando imagem...":"Preparando ideias...";
   try{
    const res=await fetch("/api/studio/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:kind,format:shape,prompt:message})});
    if(!res.ok){const error=await res.json();throw Error(error.error||"Geração indisponível.");}
@@ -1861,11 +1862,11 @@ function renderStudio(main){
     
    }else{const data=await res.json();if(data.type!=="ideas")throw Error("Resposta inesperada.");const item=addMessage("studio-assistant",data.text);item.append(saveButton({id:crypto.randomUUID(),mode:kind,prompt:message,text:data.text}));}
    chat.scrollTop=chat.scrollHeight;status.textContent="Pronto para um novo pedido.";
-  }catch(e){status.textContent=e.message;prompt.value=message;}finally{busy=false;prompt.disabled=!available;if(box.isConnected){prompt.focus();await updateQuota();}}
+  }catch(e){status.textContent=e.message;prompt.value=message;}finally{busy=false;syncComposer();if(box.isConnected)await updateQuota();}
  });
- send.disabled=true;prompt.disabled=true;prompt.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click();}});
- box.append(tutorial,examples,tabs,formatField,quota,chat,status,field("Sua mensagem",prompt),send,gallery);main.append(box);choose("image");
- updateQuota().then(()=>{if(box.isConnected)status.textContent=available?"Descreva sua criação.":"IA indisponível ou sem acesso.";});showGallery();
+ prompt.disabled=false;prompt.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click();}});
+ const composer=node("div",undefined,"studio-composer");composer.append(field("Sua mensagem",prompt),send);box.append(tutorial,examples,tabs,formatField,quota,chat,status,composer,button("Verificar conexão novamente",async()=>{if(!busy&&!checking&&await updateQuota())status.textContent="Conexão disponível. Envie sua mensagem.";}),gallery);main.append(box);choose("image");
+ updateQuota().then(ok=>{if(box.isConnected&&ok)status.textContent="Descreva sua criação.";});showGallery();
 }
 
 async function controlStudioLimits(container){
@@ -1897,17 +1898,18 @@ function renderCommercialAI(main){
  for(const [id,label] of topics)category.append(new Option(label,id));
  const prompt=node("textarea",undefined,"control-input studio-prompt");prompt.rows=4;prompt.maxLength=2000;prompt.placeholder="Descreva o que você precisa...";
  const status=node("p","Verificando disponibilidade...","studio-status"),quota=node("p","","studio-status"),chat=node("div",undefined,"studio-chat");chat.setAttribute("role","log");status.setAttribute("role","status");
- let available=false,busy=false;
+ let available=false,busy=false,checking=false;
+ function syncComposer(){prompt.disabled=busy;send.disabled=busy||checking;send.textContent=busy?"Gerando...":"Enviar";}
  function add(who,text){const item=node("article",undefined,"studio-message "+who);item.append(node("p",text));chat.append(item);chat.scrollTop=chat.scrollHeight;return item;}
  function loadExample(){prompt.value=topics.find(t=>t[0]===category.value)[2];prompt.focus();}
  examples.append(button("Usar exemplo",loadExample),button("Limpar conversa",async()=>{if(!busy&&await confirmInApp("Limpar esta conversa?"))chat.replaceChildren();}),button("Abrir Studio",()=>navigate("studio")));
- async function refresh(){try{const d=await api("/api/ai/status");if(!box.isConnected)return;available=d.available;send.disabled=!available||busy;prompt.disabled=!available||busy;quota.textContent="Textos e ideias restantes hoje: "+(d.remaining.ideas===null?"Ilimitados":d.remaining.ideas)+" (cota compartilhada com Studio).";}catch(e){available=false;send.disabled=true;prompt.disabled=true;status.textContent=e.message;}}
- const send=button("Enviar",async()=>{if(!available||busy)return;const message=prompt.value.trim();if(!message)throw Error("Escreva sua solicitação.");busy=true;prompt.disabled=true;add("studio-user",message);prompt.value="";status.textContent="Gerando resposta...";
+ async function refresh(){checking=true;syncComposer();try{const d=await api("/api/ai/status");if(!box.isConnected)return;available=d.available;quota.textContent="Textos e ideias restantes hoje: "+(d.remaining.ideas===null?"Ilimitados":d.remaining.ideas)+" (cota compartilhada com Studio).";if(!available)status.textContent="Workers AI indisponível. Confira a vinculação AI.";return available;}catch(e){available=false;status.textContent=e.message;return false;}finally{checking=false;syncComposer();}}
+ const send=button("Enviar",async()=>{if(busy||checking)return;const message=prompt.value.trim();if(!message){status.textContent="Escreva sua solicitação.";prompt.focus();return;}if(!available&&!(await refresh()))return;busy=true;syncComposer();add("studio-user",message);prompt.value="";status.textContent="Gerando resposta...";
   try{const d=await api("/api/ai/generate",{topic:category.value,prompt:message});if(!box.isConnected)return;const item=add("studio-assistant",d.text);item.append(button("Copiar texto",async()=>{await navigator.clipboard.writeText(d.text);toast("Texto copiado.",true);}));chat.scrollTop=chat.scrollHeight;status.textContent="Resposta pronta para revisão.";}
-  catch(e){status.textContent=e.message;prompt.value=message;}finally{busy=false;if(box.isConnected){await refresh();prompt.focus();}}
+  catch(e){status.textContent=e.message;prompt.value=message;}finally{busy=false;syncComposer();if(box.isConnected)await refresh();}
  });
- send.disabled=true;prompt.disabled=true;prompt.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click();}});
- box.append(tutorial,field("Categoria",category),examples,quota,chat,status,field("Sua mensagem",prompt),send);main.append(box);refresh().then(()=>{if(available)status.textContent="Como posso ajudar sua loja?";});
+ prompt.disabled=false;prompt.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click();}});
+ const composer=node("div",undefined,"studio-composer");composer.append(field("Sua mensagem",prompt),send);box.append(tutorial,field("Categoria",category),examples,quota,chat,status,composer,button("Verificar conexão novamente",async()=>{if(!busy&&!checking&&await refresh())status.textContent="Conexão disponível. Envie sua mensagem.";}));main.append(box);refresh().then(ok=>{if(ok)status.textContent="Como posso ajudar sua loja?";});
 }
 
 function renderFlowPanel(main){
