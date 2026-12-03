@@ -26,7 +26,7 @@ const pageNames = {
   studio: "ZYNOX Studio",
   flow: "ZYNOX Flow",
   shield: "ZYNOX Shield",
-  reports: "Relatórios",
+  reports: "ZYNOX Analytics",
   integrations: "Integrações",
   plans: "Planos",
   notifications: "Notificações",
@@ -907,6 +907,7 @@ function navigate(page) {
   }
 
   if(page==="monitor"){renderMonitor(main);return;}
+  if(page==="reports"){renderAnalytics(main);return;}
   if(page==="deliveries"){renderDeliveryCenter(main);return;}
   if(page==="rewards"){renderRewards(main);return;}
   if(page==="customers"){renderCRM(main);return;}
@@ -1931,4 +1932,34 @@ function renderShieldPanel(main){
  if(!d.events.length)events.append(node("p","Nenhum evento recente."));
  }catch(e){status.textContent=e.message;}}
  box.append(node("h3","Proteção de compras"),field("Tentativas por conta a cada janela de 10 minutos",attempts),field("Máximo de pedidos pendentes por cliente",pending),button("Salvar proteção",async()=>{if(!attempts.value||!pending.value||!attempts.checkValidity()||!pending.checkValidity())throw Error("Confira os limites.");await post({action:"settings",attempt_limit:Number(attempts.value),pending_limit:Number(pending.value)});toast("Proteção atualizada.",true);await load();}),node("h3","Blacklist"),field("ID do usuário Discord",discord),field("Motivo interno",reason),button("Bloquear novas compras",async()=>{if(!await confirmInApp("Bloquear novas compras deste usuário nesta loja? Pedidos existentes não serão cancelados."))return;await post({action:"block",discord_id:discord.value.trim(),reason:reason.value});discord.value=reason.value="";await load();}),status,list,node("h3","Eventos de segurança — últimos 30 dias"),events,node("p","O Shield bloqueia novas compras e reservas; não cancela pedidos pagos, não bane membros do servidor e não confirma pagamentos."));main.append(box);load();
+}
+
+function renderAnalytics(main){
+ const id=ZYNOX.store?.id;if(!id)return;
+ const box=panel("ZYNOX Analytics","Indicadores de vendas com pagamento confirmado. Valores brutos, não lucro ou saldo bancário.");
+ const from=input("Início","date"),to=input("Fim","date"),today=new Date().toISOString().slice(0,10),status=node("p",""),content=node("div");let generation=0,lastQuery="";
+ from.max=to.max=today;to.value=today;
+ const presets=node("div",undefined,"studio-actions");
+ function setRange(days){from.value=new Date(Date.parse(today)-(days-1)*86400000).toISOString().slice(0,10);to.value=today;}
+ for(const [label,days] of [["Hoje",1],["7 dias",7],["30 dias",30],["90 dias",90],["365 dias",365]])presets.append(button(label,()=>{setRange(days);return load();}));
+ function params(){return new URLSearchParams({store:id,from:from.value,to:to.value}).toString();}
+ function plot(series){
+  const canvas=node("div",undefined,"analytics-chart"),svg=(tag,attrs={})=>{const n=document.createElementNS("http://www.w3.org/2000/svg",tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n;};
+  const graph=svg("svg",{viewBox:"0 0 640 240",role:"img","aria-label":"Receita diária em reais"}),max=Math.max(100,...series.map(s=>s.revenue_cents)),w=580;
+  for(let i=0;i<=4;i++){const y=20+i*45;graph.append(svg("line",{x1:48,y1:y,x2:630,y2:y,stroke:"#49306b","stroke-dasharray":"3 4"}));const label=svg("text",{x:44,y:y+4,fill:"#bcb2cd","font-size":"10","text-anchor":"end"});label.textContent=(max*(4-i)/400).toFixed(0);graph.append(label);}
+  const points=series.map((s,i)=>[48+(series.length===1?w/2:w*i/(series.length-1)),200-180*s.revenue_cents/max]);
+  if(points.length>1)graph.append(svg("polyline",{points:points.map(p=>p.join(",")).join(" "),fill:"none",stroke:"#a855f7","stroke-width":"3","stroke-linejoin":"round"}));
+  for(let i=0;i<points.length;i++){const [x,y]=points[i],point=svg("circle",{cx:x,cy:y,r:series.length>60?2:4,fill:"#c084fc"}),tip=svg("title");tip.textContent=series[i].day+": "+money(series[i].revenue_cents);point.append(tip);graph.append(point);}
+  for(const [i,anchor] of [[0,"start"],[series.length-1,"end"]]){if(i===0&&series.length===1&&anchor==="end")continue;const t=svg("text",{x:points[i][0],y:224,fill:"#bcb2cd","font-size":"11","text-anchor":anchor});t.textContent=series[i].day;graph.append(t);}
+  canvas.append(graph);return canvas;
+ }
+ const metric=(title,value,previous)=>{const card=node("article",undefined,"control-item");card.append(node("p",title),node("h2",value),node("small",previous));return card;};
+ const delta=(a,b)=>b===0?(a===0?"Sem alteração":"Sem base anterior"):(a>=b?"+":"")+((a-b)/b*100).toFixed(1)+"% vs. período anterior";
+ function ranking(title,rows,format){const section=node("section");section.append(node("h3",title));if(!rows.length)section.append(node("p","Sem vendas no período."));for(const [i,r] of rows.entries())section.append(node("p",(i+1)+". "+format(r)));return section;}
+ async function load(){if(!from.value||!to.value||from.value>to.value){status.textContent="Escolha um período válido.";return;}const seq=++generation,q=params();status.textContent="Carregando...";lastQuery="";content.replaceChildren();
+ try{const d=await api("/api/commerce/analytics?"+q);if(seq!==generation||!box.isConnected)return;lastQuery=q;status.textContent=d.range.from+" a "+d.range.to+" · UTC. Comparação: "+d.range.previousFrom+" a "+d.range.previousTo;
+ const c=d.current,p=d.previous,kpis=node("div",undefined,"analytics-grid");kpis.append(metric("Receita bruta",money(c.revenue_cents),delta(c.revenue_cents,p.revenue_cents)),metric("Vendas",String(c.orders),delta(c.orders,p.orders)),metric("Ticket médio",money(c.average_cents),delta(c.average_cents,p.average_cents)),metric("Unidades vendidas",String(c.units),delta(c.units,p.units)),metric("Clientes compradores",String(c.customers),delta(c.customers,p.customers)),metric("Conversão de pedidos",d.checkout.rate===null?"Sem dados":(d.checkout.rate*100).toFixed(1)+"%",d.checkout.confirmed+" de "+d.checkout.total+" pedidos criados no período, confirmados até agora"));
+ content.append(kpis,node("h3","Receita diária"),plot(d.series),ranking("Top 10 produtos",d.products,r=>r.name+" — "+r.units+" unidades · "+money(r.revenue_cents)),ranking("Top 10 clientes por receita",d.customers,r=>(r.username||"Cliente")+" — "+r.orders+" compras · "+money(r.revenue_cents)),node("p","Conversão de pedidos não é conversão de visitantes. Pagamentos confirmados no sistema podem incluir testes. Não deduz taxas, reembolsos externos ou custos."));}
+ catch(e){if(seq===generation)status.textContent=e.message;}}
+ box.append(presets,field("De (UTC)",from),field("Até (UTC)",to),button("Aplicar período",load),button("Exportar vendas CSV",async()=>{if(!lastQuery)throw Error("Carregue o relatório primeiro.");const r=await fetch("/api/commerce/analytics/export?"+lastQuery,{cache:"no-store"});if(!r.ok){const d=await r.json();throw Error(d.error||"Exportação indisponível.");}const url=URL.createObjectURL(await r.blob()),a=node("a");a.href=url;a.download="zynox-analytics.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}),status,content);main.append(box);setRange(30);load();
 }
