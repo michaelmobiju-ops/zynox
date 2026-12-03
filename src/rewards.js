@@ -12,9 +12,9 @@ export async function rewardsApi(request,env,store,body){
  if(request.method==="GET"&&path==="/api/commerce/rewards"){
   const settings=await db.prepare("SELECT * FROM reward_settings WHERE store_id=?").bind(id).first();
   const catalog=(await db.prepare("SELECT id,name,cost,active,variant_id FROM reward_catalog WHERE store_id=? ORDER BY name LIMIT 100").bind(id).all()).results;
-  const ranking=(await db.prepare("SELECT c.username,c.id, sum(l.points) AS balance,sum(CASE WHEN l.kind='purchase' THEN l.points ELSE 0 END) AS earned FROM reward_ledger l JOIN customers c ON c.id=l.customer_id AND c.store_id=l.store_id WHERE l.store_id=? GROUP BY c.id,c.username ORDER BY earned DESC,c.id LIMIT 100").bind(id).all()).results;
+  const ranking=(await db.prepare("SELECT c.username,c.id, sum(l.points) AS balance,sum(CASE WHEN l.kind IN('purchase','invite') THEN l.points ELSE 0 END) AS earned FROM (SELECT store_id,customer_id,points,kind,created_at,id FROM reward_ledger UNION ALL SELECT store_id,customer_id,points,'invite',created_at,'invite:'||customer_id FROM reward_invite_points) l JOIN customers c ON c.id=l.customer_id AND c.store_id=l.store_id WHERE l.store_id=? GROUP BY c.id,c.username ORDER BY earned DESC,c.id LIMIT 100").bind(id).all()).results;
   const redemptions=(await db.prepare("SELECT r.id,r.reward_name,r.cost,r.status,r.delivery_state,r.created_at,c.username FROM reward_redemptions r JOIN customers c ON c.id=r.customer_id AND c.store_id=r.store_id WHERE r.store_id=? ORDER BY r.created_at DESC LIMIT 100").bind(id).all()).results;
-  const history=(await db.prepare("SELECT l.points,l.kind,l.created_at,c.username FROM reward_ledger l JOIN customers c ON c.id=l.customer_id AND c.store_id=l.store_id WHERE l.store_id=? ORDER BY l.created_at DESC,l.id LIMIT 100").bind(id).all()).results;
+  const history=(await db.prepare("SELECT l.points,l.kind,l.created_at,c.username FROM (SELECT store_id,customer_id,points,kind,created_at,id FROM reward_ledger UNION ALL SELECT store_id,customer_id,points,'invite',created_at,'invite:'||customer_id FROM reward_invite_points) l JOIN customers c ON c.id=l.customer_id AND c.store_id=l.store_id WHERE l.store_id=? ORDER BY l.created_at DESC,l.id LIMIT 100").bind(id).all()).results;
   const variants=(await db.prepare("SELECT v.id,p.name||' — '||v.name AS name FROM variants v JOIN products p ON p.id=v.product_id WHERE p.store_id=? AND p.status='active' AND v.infinite_stock=0 ORDER BY p.name,v.name LIMIT 100").bind(id).all()).results;
   return json({settings,catalog,ranking,redemptions,history,variants});
  }
@@ -64,7 +64,7 @@ export async function rewardsInteraction(interaction,env){
  if(!store)return reply("Fidelidade não habilitada neste servidor.");
  const customer=await db.prepare("SELECT id FROM customers WHERE store_id=? AND discord_id=?").bind(store.id,discordId).first();
  if(name==="ranking"){
-  const rows=(await db.prepare("SELECT c.username,sum(l.points) AS earned FROM reward_ledger l JOIN customers c ON c.id=l.customer_id AND c.store_id=l.store_id WHERE l.store_id=? AND l.kind='purchase' GROUP BY c.id,c.username ORDER BY earned DESC,c.id LIMIT 10").bind(store.id).all()).results;
+  const rows=(await db.prepare("SELECT c.username,sum(l.points) AS earned FROM (SELECT store_id,customer_id,points,kind,created_at,id FROM reward_ledger UNION ALL SELECT store_id,customer_id,points,'invite',created_at,'invite:'||customer_id FROM reward_invite_points) l JOIN customers c ON c.id=l.customer_id AND c.store_id=l.store_id WHERE l.store_id=? AND l.kind IN('purchase','invite') GROUP BY c.id,c.username ORDER BY earned DESC,c.id LIMIT 10").bind(store.id).all()).results;
   return reply("Ranking de fidelidade (pontos acumulados)\n"+(rows.map((r,i)=>(i+1)+". "+String(r.username||"Cliente").slice(0,40)+" — "+r.earned).join("\n")||"Sem registros."));
  }
  if(!customer)return reply("Faça uma compra para participar do programa.");
@@ -77,7 +77,7 @@ export async function rewardsInteraction(interaction,env){
    return reply(r.meta.changes?"Resgate registrado! Acompanhe sua DM ou aguarde o vendedor.":"Recompensa indisponível.");
   }catch{return reply("Saldo insuficiente ou recompensa indisponível.");}
  }
- const balance=await db.prepare("SELECT coalesce(sum(points),0) AS balance,coalesce(sum(CASE WHEN kind='purchase' THEN points ELSE 0 END),0) AS earned FROM reward_ledger WHERE store_id=? AND customer_id=?").bind(store.id,customer.id).first();
+ const balance=await db.prepare("SELECT coalesce(sum(points),0) AS balance,coalesce(sum(CASE WHEN kind IN('purchase','invite') THEN points ELSE 0 END),0) AS earned FROM (SELECT store_id,customer_id,points,kind FROM reward_ledger UNION ALL SELECT store_id,customer_id,points,'invite' FROM reward_invite_points) WHERE store_id=? AND customer_id=?").bind(store.id,customer.id).first();
  const level=balance.earned>=store.vip_threshold?"VIP":balance.earned>=Math.ceil(store.vip_threshold/2)?"Prata":"Bronze";
  if(name==="pontos")return reply("Saldo: "+balance.balance+" pontos\nNível: "+level+"\nPontos acumulados: "+balance.earned);
  const rows=(await db.prepare("SELECT id,name,cost FROM reward_catalog WHERE store_id=? AND active=1 ORDER BY cost,id LIMIT 5").bind(store.id).all()).results;

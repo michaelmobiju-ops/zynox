@@ -1,0 +1,1 @@
+import test from "node:test";import assert from "node:assert/strict";import {validInviteSettings,inviteCode} from "../src/invites.js";test("invite code and bounded configuration",()=>{assert.match(inviteCode(),/^[0-9A-F]{16}$/);assert.ok(validInviteSettings({enabled:true,goal:10,points:5}));assert.equal(validInviteSettings({enabled:true,goal:0,points:5}),false);});

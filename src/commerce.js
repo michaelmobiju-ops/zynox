@@ -1,3 +1,4 @@
+import {invitesApi} from "./invites.js";
 import {giveawayApi} from "./giveaways.js";
 import {migrationApi} from "./migration.js";
 import {backupApi} from "./backup.js";
@@ -33,6 +34,7 @@ export async function commerce(request,env,storeChannels){
  const list=async(sql,...args)=>(await env.DB.prepare(sql).bind(...args).all()).results;
  if(path==="/api/commerce/analytics"||path==="/api/commerce/analytics/export")return analyticsApi(request,env,store);
  if(path==="/api/commerce/shield")return shieldApi(request,env,store,body);
+ if(path==="/api/commerce/invites")return invitesApi(request,env,store,body);
  if(path==="/api/commerce/giveaways")return giveawayApi(request,env,store,body);
  if(path==="/api/commerce/migration")return migrationApi(request,env,store,body,storeChannels);
  if(path==="/api/commerce/backup")return backupApi(request,env,store,body);

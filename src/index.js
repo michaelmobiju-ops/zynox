@@ -1,3 +1,4 @@
+import {inviteInteraction,syncInviteRoles} from "./invites.js";
 import {giveawayInteraction,runGiveaways} from "./giveaways.js";
 import {runBackups} from "./backup.js";
 import {publicApi,runApiWebhooks} from "./public-api.js";
@@ -145,7 +146,7 @@ async function storeChannels(request,env) {
 }
 
 export default {
-  async scheduled(controller,env,ctx){ctx.waitUntil(recordHealth(env));ctx.waitUntil(recoverPaidOrders(env));ctx.waitUntil(releaseExpiredCoupons(env));ctx.waitUntil(accrueRewards(env).then(()=>syncVipRoles(env)));ctx.waitUntil(deliverRewards(env));ctx.waitUntil(maintainLicenseSecurity(env));ctx.waitUntil(cleanStudioUsage(env));ctx.waitUntil(runFlows(env));ctx.waitUntil(cleanShield(env));ctx.waitUntil(runMarketing(env));ctx.waitUntil(runApiWebhooks(env));ctx.waitUntil(runBackups(env));ctx.waitUntil(runGiveaways(env));},
+  async scheduled(controller,env,ctx){ctx.waitUntil(recordHealth(env));ctx.waitUntil(recoverPaidOrders(env));ctx.waitUntil(releaseExpiredCoupons(env));ctx.waitUntil(accrueRewards(env).then(()=>syncVipRoles(env)));ctx.waitUntil(deliverRewards(env));ctx.waitUntil(maintainLicenseSecurity(env));ctx.waitUntil(cleanStudioUsage(env));ctx.waitUntil(runFlows(env));ctx.waitUntil(cleanShield(env));ctx.waitUntil(runMarketing(env));ctx.waitUntil(runApiWebhooks(env));ctx.waitUntil(runBackups(env));ctx.waitUntil(runGiveaways(env));ctx.waitUntil(syncInviteRoles(env));},
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -201,6 +202,7 @@ export default {
           const paused=await env.DB.prepare("SELECT c.enabled FROM server_controls c JOIN stores s ON s.id=c.store_id WHERE s.guild_id=?").bind(interaction.guild_id).first();
           if(paused&&paused.enabled===0)return json({type:4,data:{content:"ZYNOX está pausado neste servidor.",flags:64}});
         }
+        const inviteReply=await inviteInteraction(interaction,env);if(inviteReply)return json(inviteReply);
         const giveawayReply=await giveawayInteraction(interaction,env);if(giveawayReply)return json(giveawayReply);
         const rewardReply=await rewardsInteraction(interaction,env);if(rewardReply)return json(rewardReply);
         if (interaction.type === 3) { const ticket=await ticketInteraction(interaction,env,ctx);if(ticket)return json(ticket);const result = await cart(interaction,env); if(result) return json(result); }
