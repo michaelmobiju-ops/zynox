@@ -1,3 +1,4 @@
+import {validateProductLicense} from "./product-licenses.js";
 import {deliverRewards} from "./reward-delivery.js";
 import {syncVipRoles} from "./reward-vip.js";
 import {rewardCommands} from "./reward-commands.js";
@@ -548,6 +549,7 @@ export default {
       }
       if (path.startsWith("/api/custom-bot/")) return customBots(request,env);
       if (path === "/api/store/channels") return storeChannels(request,env);
+      if(path==="/api/v1/licenses/validate")return validateProductLicense(request,env);
       if (path.startsWith("/api/commerce/")) return commerce(request,env,storeChannels);
 
       if (path === "/api/notifications" || path === "/api/notifications/read") {

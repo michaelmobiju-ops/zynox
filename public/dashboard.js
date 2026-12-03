@@ -15,6 +15,7 @@ const pageNames = {
   coupons: "Cupons e ofertas",
   customers: "ZYNOX CRM",
   rewards: "ZYNOX Rewards",
+  productlicenses: "ZYNOX License",
   tickets: "Tickets",
   payments: "Pagamentos",
   gateways: "Gateways e bancos",
@@ -901,6 +902,7 @@ function navigate(page) {
   if(page==="deliveries"){renderDeliveryCenter(main);return;}
   if(page==="rewards"){renderRewards(main);return;}
   if(page==="customers"){renderCRM(main);return;}
+  if(page==="productlicenses"){renderProductLicenses(main);return;}
 
   if (page === "control") {
     renderControl();
@@ -1692,4 +1694,29 @@ function renderCRM(main){
  const refresh=()=>{page=0;profileVersion++;detail.replaceChildren();return load();};
  segment.addEventListener("change",refresh);search.addEventListener("change",refresh);
  box.append(stats,field("Buscar clientes",search),field("Segmento",segment),button("Pesquisar",refresh),button("Exportar clientes filtrados (CSV)",async()=>{const res=await fetch("/api/commerce/crm/export?store="+encodeURIComponent(id)+"&q="+encodeURIComponent(search.value.trim())+"&segment="+encodeURIComponent(segment.value),{credentials:"same-origin",cache:"no-store"});if(!res.ok){const e=await res.json();throw Error(e.error||"Exportação indisponível.");}const url=URL.createObjectURL(await res.blob());const a=node("a");a.href=url;a.download="zynox-clientes.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}),status,detail,list,pager);main.append(box);load();
+}
+
+function renderProductLicenses(main){
+ const id=ZYNOX.store?.id;if(!id)return;
+ const box=panel("ZYNOX License","Licenças dos seus produtos digitais. Não alteram as assinaturas da ZYNOX.");
+ const label=input("Nome do produto"),qty=input("Quantidade","number"),days=input("Dias","number"),limit=input("Limite de dispositivos","number"),life=node("input");life.type="checkbox";qty.value="1";days.value="30";limit.value="1";
+ const output=node("textarea");output.readOnly=true;output.rows=5;output.hidden=true;
+ const status=node("p",""),list=node("div"),pager=node("div"),search=input("Nome ou final da key");let page=0;
+ const post=(path,body)=>api("/api/commerce/product-licenses/"+path,{store_id:id,...body});
+ const get=(path="")=>api("/api/commerce/product-licenses"+path);
+ async function load(){try{
+ const d=await get("?store="+encodeURIComponent(id)+"&q="+encodeURIComponent(search.value)+"&page="+page);if(!box.isConnected)return;
+ list.replaceChildren();pager.replaceChildren();status.textContent=d.total+" licenças.";
+ for(const r of d.rows){const c=node("article",undefined,"control-item");const expired=r.expires_at&&Date.parse(r.expires_at.replace(" ","T")+(r.expires_at.includes("T")?"":"Z"))<=Date.now();
+ c.append(node("h3",r.label+" · ••••"+r.key_hint),node("p",r.status+(expired?" · vencida":"")+" · "+(r.expires_at||"Vitalícia")),node("p",r.devices+"/"+r.device_limit+" dispositivos"));
+ const action=async(a,extra={})=>{await post("manage",{id:r.id,action:a,...extra});await load();};
+ if(r.status!=="revoked"){
+ const edit=input("Nome");edit.value=r.label;const cap=input("Limite","number");cap.value=r.device_limit;
+ c.append(field("Nome",edit),field("Limite",cap),button("Salvar edição",()=>action("edit",{label:edit.value,device_limit:Number(cap.value)})),button(r.status==="suspended"?"Reativar":"Suspender",()=>action(r.status==="suspended"?"resume":"suspend")),button("Resetar dispositivos",async()=>{if(await confirmInApp("Liberar todos os dispositivos desta licença?"))await action("reset");}),button("Revogar permanentemente",async()=>{if(await confirmInApp("Revogar esta licença para sempre?"))await action("revoke");},true));
+ if(r.expires_at){const extension=input("Dias adicionais","number");extension.value="30";c.append(field("Renovar por dias",extension),button("Renovar",()=>action("renew",{days:Number(extension.value)})));}
+ }
+ const history=node("div");c.append(button("Histórico",async()=>{const d=await get("/events?store="+encodeURIComponent(id)+"&id="+encodeURIComponent(r.id));history.replaceChildren(...d.events.map(e=>node("p",e.action+" · "+formatDate(e.created_at))));}),history);list.append(c);}
+ if(page>0)pager.append(button("Anterior",()=>{page--;return load();}));if((page+1)*50<d.total)pager.append(button("Próxima",()=>{page++;return load();}));
+ }catch(e){status.textContent=e.message;}}
+ box.append(field("Produto",label),field("Quantidade (1–50)",qty),field("Vitalícia",life),field("Validade em dias",days),field("Dispositivos (1–20)",limit),button("Gerar keys",async()=>{const d=await post("create",{label:label.value,quantity:Number(qty.value),days:Number(days.value),device_limit:Number(limit.value),lifetime:life.checked});output.hidden=false;output.value=d.keys.join("\n");await load();}),node("p","Copie as keys geradas agora. Não serão exibidas novamente."),output,button("Copiar keys geradas",async()=>{if(!output.value)throw Error("Gere as keys primeiro.");await navigator.clipboard.writeText(output.value);toast("Keys copiadas.",true);}),node("h3","API de validação"),node("p","POST /api/v1/licenses/validate — JSON: key e device_id. Use HTTPS; não exponha a key em URLs."),field("Buscar",search),button("Pesquisar",()=>{page=0;return load();}),status,list,pager);main.append(box);load();
 }
