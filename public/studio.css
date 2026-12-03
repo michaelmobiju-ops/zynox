@@ -31,3 +31,15 @@ body.zynox-chat-mode #app #main-content{flex:1;min-height:0;display:flex;flex-di
 .zynox-chat-composer .zynox-chat-menu>summary{background:transparent;border:0;font-size:28px;width:42px;height:42px}.zynox-chat-tools .zynox-chat-popup{top:auto;bottom:calc(100% + 10px);left:0}
 .zynox-chat-app .zynox-chat-composer>button.zynox-chat-send{width:42px;height:42px;min-height:42px;min-width:42px;padding:0;margin:0;flex:none;border-radius:50%;background:#a855f7;color:#fff;border:0;font-size:25px;line-height:1;display:grid;place-items:center}.zynox-chat-send:disabled{opacity:.45}
 @media(max-width:999px){body.zynox-chat-mode #app .neon-bottom-nav{position:relative;left:auto;right:auto;bottom:auto;margin:0 12px calc(8px + env(safe-area-inset-bottom));flex:none;padding:5px;background:#101012;border-color:#27272a;box-shadow:none}body.zynox-chat-mode.zynox-chat-keyboard .neon-bottom-nav{display:none}body.zynox-chat-mode #app .topbar{padding:8px 14px}.zynox-chat-header{padding:7px 16px}.zynox-chat-app .studio-chat{padding:12px 17px 20px;gap:19px}.zynox-chat-app .studio-message{font-size:15px}.zynox-chat-footer{padding:4px 12px 10px}.zynox-chat-menu>summary{width:42px;height:42px}}
+
+/* iOS Safari keyboard: anchor the app to the visual viewport, not the panned page. */
+html:has(body.zynox-chat-mode){overflow:hidden;overscroll-behavior:none;height:100%}
+body.zynox-chat-mode{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none}
+body.zynox-chat-mode #app:not([hidden]){position:fixed;top:var(--zynox-chat-top,0px);left:0;right:0;bottom:auto;width:100%;height:var(--zynox-chat-height,100dvh);max-height:var(--zynox-chat-height,100dvh);overflow:hidden}
+body.zynox-chat-mode .studio-chat{touch-action:pan-y;-webkit-overflow-scrolling:touch}
+@media(max-width:999px){
+ body.zynox-chat-mode.zynox-chat-keyboard #app .neon-bottom-nav{display:none!important}
+ body.zynox-chat-mode.zynox-chat-keyboard .topbar{display:none}
+ body.zynox-chat-mode.zynox-chat-keyboard .zynox-chat-header{padding-block:4px}
+ body.zynox-chat-mode.zynox-chat-keyboard .zynox-chat-footer{padding-bottom:6px}
+}

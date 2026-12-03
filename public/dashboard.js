@@ -1806,10 +1806,41 @@ function renderStudio(main){
  const historySelect=node("select",undefined,"control-input"),historyStatus=node("p","Carregando histórico...","studio-status");historySelect.setAttribute("aria-label","Histórico de conversas");
  const storage=window.ZynoxChatHistory;
  const viewport=window.visualViewport;
- function fitViewport(){if(!box.isConnected)return;const height=viewport?.height||window.innerHeight;document.body.style.setProperty("--zynox-chat-height",Math.round(height)+"px");document.body.classList.toggle("zynox-chat-keyboard",!!viewport&&window.innerHeight-height>140&&document.activeElement===prompt);}
+ let viewportFrame=0,viewportTimers=[],restingHeight=0,restingWidth=0;
+ function fitViewport(){
+  if(!box.isConnected)return;
+  const height=viewport?.height||window.innerHeight,width=viewport?.width||window.innerWidth;
+  if(Math.abs(restingWidth-width)>40){restingWidth=width;restingHeight=height;}
+  const focused=document.activeElement===prompt,mobile=window.matchMedia("(max-width:999px)").matches;
+  if(!focused)restingHeight=Math.max(restingHeight,height);
+  const keyboard=mobile&&(focused||restingHeight-height>140||window.innerHeight-height>140);
+  const body=document.body;
+  body.classList.toggle("zynox-chat-keyboard",keyboard);
+  body.style.setProperty("--zynox-chat-height",Math.round(height)+"px");
+  body.style.setProperty("--zynox-chat-top",Math.max(0,Math.round(viewport?.offsetTop||0))+"px");
+  // Safari may pan the page when focusing a textarea before the keyboard finishes.
+  // Keep document scrolling locked; the conversation itself remains scrollable.
+  if(window.scrollY||window.scrollX)window.scrollTo(0,0);
+ }
+ function scheduleViewport(){if(!viewportFrame)viewportFrame=requestAnimationFrame(()=>{viewportFrame=0;fitViewport();});}
+ function settleViewport(){
+  fitViewport();scheduleViewport();
+  for(const t of viewportTimers)clearTimeout(t);
+  viewportTimers=[60,140,260,420,650].map(delay=>setTimeout(scheduleViewport,delay));
+ }
  function resizePrompt(){prompt.style.height="auto";prompt.style.height=Math.min(120,Math.max(40,prompt.scrollHeight))+"px";}
- const observer=new MutationObserver(()=>{if(!box.isConnected){for(const u of objects)URL.revokeObjectURL(u);viewport?.removeEventListener("resize",fitViewport);viewport?.removeEventListener("scroll",fitViewport);window.removeEventListener("resize",fitViewport);document.body.style.removeProperty("--zynox-chat-height");document.body.classList.remove("zynox-chat-keyboard");observer.disconnect();}});observer.observe(main,{childList:true,subtree:true});
- viewport?.addEventListener("resize",fitViewport);viewport?.addEventListener("scroll",fitViewport);window.addEventListener("resize",fitViewport);prompt.addEventListener("focus",fitViewport);prompt.addEventListener("blur",()=>{document.body.classList.remove("zynox-chat-keyboard");});prompt.addEventListener("input",resizePrompt);
+ const observer=new MutationObserver(()=>{if(!box.isConnected){
+  for(const u of objects)URL.revokeObjectURL(u);
+  viewport?.removeEventListener("resize",scheduleViewport);viewport?.removeEventListener("scroll",scheduleViewport);
+  window.removeEventListener("resize",settleViewport);window.removeEventListener("scroll",scheduleViewport);
+  cancelAnimationFrame(viewportFrame);for(const t of viewportTimers)clearTimeout(t);
+  if(!main.querySelector(".zynox-chat-app")){document.body.style.removeProperty("--zynox-chat-height");document.body.style.removeProperty("--zynox-chat-top");document.body.classList.remove("zynox-chat-keyboard");}
+  observer.disconnect();
+ }});observer.observe(main,{childList:true,subtree:true});
+ viewport?.addEventListener("resize",scheduleViewport);viewport?.addEventListener("scroll",scheduleViewport);
+ window.addEventListener("resize",settleViewport);window.addEventListener("scroll",scheduleViewport,{passive:true});
+ prompt.addEventListener("focus",()=>{settleViewport();});prompt.addEventListener("blur",settleViewport);
+ prompt.addEventListener("input",()=>{resizePrompt();scheduleViewport();});
  function objectUrl(blob){const url=URL.createObjectURL(blob);objects.add(url);return url;}
  async function updateQuota(){checking=true;syncComposer();try{const d=await api("/api/chat/status");if(!box.isConnected)return;available=d.available;const fmt=n=>n===null?"Ilimitado":String(n);quota.textContent="Limite do plano: "+fmt(d.limits.images)+" imagens / "+fmt(d.limits.ideas)+" ideias. Disponível hoje: "+fmt(d.remaining.images)+" / "+fmt(d.remaining.ideas)+(d.global_cap_enabled?" · teto global ativo":"")+" (renovação 00:00 UTC).";if(!available)status.textContent="Workers AI indisponível. Confira AI e CHAT_RATE_LIMITER na Cloudflare.";return available;}catch(e){available=false;quota.textContent="Não foi possível consultar as cotas.";status.textContent=e.message;return false;}finally{checking=false;syncComposer();}}
  async function showGallery(){try{const rows=await window.ZynoxStudioGallery.list(account);if(!box.isConnected)return;for(const img of gallery.querySelectorAll("img")){URL.revokeObjectURL(img.src);objects.delete(img.src);}gallery.replaceChildren(node("h3","Minhas criações neste aparelho"),node("p","Somente itens guardados por você. Não sincroniza entre aparelhos; evite salvar em dispositivos compartilhados."),button("Limpar histórico",async()=>{if(await confirmInApp("Apagar todas as criações guardadas neste aparelho para sua conta?")){await window.ZynoxStudioGallery.clear(account);await showGallery();}}));for(const r of rows){const item=node("article",undefined,"studio-saved");if(r.blob){const url=objectUrl(r.blob),img=node("img");img.src=url;img.alt="Criação guardada";item.append(img);const a=node("a","Salvar imagem","control-button");a.href=url;a.download="zynox-studio."+ (r.blob.type==="image/png"?"png":"jpg");item.append(a,applyButton(r.blob));}else item.append(node("p",r.text));item.append(node("small",r.prompt),button("Reutilizar descrição",()=>{choose(r.mode);if(r.format)format.value=r.format;prompt.value=r.prompt;prompt.focus();}),button("Excluir",async()=>{await window.ZynoxStudioGallery.remove(account,r.id);await showGallery();},true));gallery.append(item);}}catch(e){gallery.replaceChildren(node("p","Histórico local indisponível."));}}
@@ -1900,7 +1931,7 @@ function renderStudio(main){
  for(const item of examples.querySelectorAll("button"))item.addEventListener("click",()=>{tools.open=false;resizePrompt();});
  const composer=node("div",undefined,"studio-composer zynox-chat-composer");composer.append(tools,prompt,send);send.classList.add("zynox-chat-send");
  const footer=node("footer",undefined,"zynox-chat-footer");footer.append(status,composer);
- const conversation=node("section",undefined,"studio-conversation zynox-chat-screen");conversation.append(top,chat,footer);box.append(conversation);main.append(box);choose("ideas");syncComposer();fitViewport();resizePrompt();
+ const conversation=node("section",undefined,"studio-conversation zynox-chat-screen");conversation.append(top,chat,footer);box.append(conversation);main.append(box);choose("ideas");syncComposer();settleViewport();resizePrompt();
  updateQuota().then(ok=>{if(box.isConnected&&ok)status.textContent="Como posso ajudar?";});showGallery();
  (async()=>{try{const rows=await refreshThreads();loadingHistory=false;if(rows.length)await openThread(rows[0].id);historyStatus.textContent="Histórico automático neste aparelho. Não sincroniza entre dispositivos.";}catch(e){historyStatus.textContent="Histórico indisponível: "+e.message;}finally{loadingHistory=false;syncComposer();}})();
 
