@@ -24,6 +24,7 @@ const pageNames = {
   wallet: "Carteira digital",
   ai: "ZYNOX AI",
   studio: "ZYNOX Studio",
+  flow: "ZYNOX Flow",
   reports: "Relatórios",
   integrations: "Integrações",
   plans: "Planos",
@@ -1280,6 +1281,7 @@ function navigate(page) {
   }
 
   if(page==="ai"){renderCommercialAI(main);return;}
+  if(page==="flow"){renderFlowPanel(main);return;}
   if (page === "support") {
     const box=panel("Suporte ZYNOX","Precisa de ajuda? Entre no servidor oficial da ZYNOX e abra um ticket para falar com nossa equipe.");
     box.append(node("p","Você também poderá entrar em contato diretamente pelo WhatsApp quando o número oficial for configurado."));
@@ -1886,4 +1888,28 @@ function renderCommercialAI(main){
  });
  send.disabled=true;prompt.disabled=true;prompt.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click();}});
  box.append(tutorial,field("Categoria",category),examples,quota,chat,status,field("Sua mensagem",prompt),send);main.append(box);refresh().then(()=>{if(available)status.textContent="Como posso ajudar sua loja?";});
+}
+
+function renderFlowPanel(main){
+ const id=ZYNOX.store?.id;if(!id)return;
+ const box=panel("ZYNOX Flow","Crie regras de automação para vendas confirmadas, entregas e estoque.");
+ const status=node("p","Carregando..."),list=node("div"),history=node("div");
+ const name=input("Nome da automação"),trigger=node("select",undefined,"control-input"),action=node("select",undefined,"control-input"),channel=input("ID do canal Discord"),threshold=input("Condição","number"),template=node("textarea",undefined,"control-input"),preview=node("p","");
+ const triggers={sale_paid:"Venda confirmada",delivery_completed:"Entrega concluída",low_stock:"Estoque baixo"};
+ const actions={notification:"Notificação no painel",discord:"Mensagem em canal Discord"};
+ for(const [k,v] of Object.entries(triggers))trigger.append(new Option(v,k));
+ for(const [k,v] of Object.entries(actions))action.append(new Option(v,k));
+ threshold.min="0";threshold.max="1000000";threshold.step="1";threshold.value="0";name.maxLength=80;template.maxLength=800;template.rows=4;
+ const condition=field("Valor mínimo da venda (R$)",threshold),channelField=field("ID do canal do seu servidor",channel);
+ function refresh(){condition.firstChild.textContent=trigger.value==="low_stock"?"Alertar quando estoque for igual ou inferior a":"Valor mínimo do pedido (R$)";threshold.step=trigger.value==="low_stock"?"1":"0.01";threshold.max=trigger.value==="low_stock"?"1000000":"10000";channelField.hidden=action.value!=="discord";preview.textContent=template.value.replace(/\{produto\}/g,"Produto exemplo").replace(/\{variacao\}/g,"Premium").replace(/\{valor\}/g,"R$ 49,90").replace(/\{estoque\}/g,"2").replace(/\{pedido\}/g,"pedido-exemplo");}
+ trigger.addEventListener("change",refresh);action.addEventListener("change",refresh);template.addEventListener("input",refresh);
+ template.value="Nova venda confirmada: {produto} — {valor}.";
+ const post=body=>api("/api/commerce/flow",{store_id:id,...body});
+ async function load(){try{const d=await api("/api/commerce/flow?store="+encodeURIComponent(id));if(!box.isConnected)return;list.replaceChildren();history.replaceChildren();status.textContent=d.rules.length+"/20 regras cadastradas.";
+  for(const f of d.rules){const c=node("article",undefined,"control-item");c.append(node("h3",f.name),node("p",triggers[f.trigger_type]+" → "+actions[f.action_type]),node("p",f.enabled?"Ativa":"Pausada"),node("p",f.template),button(f.enabled?"Pausar":"Ativar",async()=>{await post({action:"toggle",id:f.id,enabled:!f.enabled});await load();}));list.append(c);}
+  const states={running:"Em execução",success:"Concluída",failed:"Falhou",uncertain:"Resultado incerto"};
+  for(const r of d.runs)history.append(node("p",r.name+" · "+(states[r.status]||r.status)+" · "+formatDate(r.created_at)));
+  if(!d.runs.length)history.append(node("p","Nenhuma execução registrada."));
+ }catch(e){status.textContent=e.message;}}
+ box.append(node("p","1. Escolha o gatilho. 2. Defina a condição. 3. Selecione a ação e escreva a mensagem."),field("Nome",name),field("Quando acontecer",trigger),condition,field("Executar ação",action),channelField,field("Mensagem",template),node("p","Variáveis disponíveis: {produto}, {variacao}, {valor}, {estoque}, {pedido}."),node("h3","Prévia"),preview,button("Criar automação",async()=>{if(!threshold.value.trim()||!threshold.checkValidity())throw Error("Condição inválida.");const value=Number(threshold.value);await post({action:"create",name:name.value,trigger_type:trigger.value,threshold:trigger.value==="low_stock"?value:Math.round(value*100),action_type:action.value,channel_id:channel.value.trim(),template:template.value});toast("Automação criada.",true);name.value="";await load();}),node("p","As regras são verificadas periodicamente. Estoque baixo gera no máximo um aviso por variação, regra e dia. Envios incertos não são repetidos automaticamente."),status,list,node("h3","Histórico de execução"),history);main.append(box);refresh();load();
 }
