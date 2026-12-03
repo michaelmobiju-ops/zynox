@@ -26,6 +26,7 @@ const pageNames = {
   studio: "ZYNOX Studio",
   flow: "ZYNOX Flow",
   marketing: "ZYNOX Marketing",
+  marketplace: "ZYNOX Marketplace",
   shield: "ZYNOX Shield",
   reports: "ZYNOX Analytics",
   integrations: "Integrações",
@@ -765,7 +766,8 @@ async function renderControl(tab = "stats") {
 
   const tabs = [
     ["stats", "Visão geral"],
-    ["users", "Assinantes"]
+    ["users", "Assinantes"],
+    ["marketplace", "Marketplace"]
   ];
 
   if (isOwner()) {
@@ -813,6 +815,7 @@ async function renderControl(tab = "stats") {
       await controlAdmins(content);
     }
 
+    if (tab === "marketplace") await controlMarketplace(content);
     if (tab === "studio-limits" && isOwner()) await controlStudioLimits(content);
 
     if (tab === "logs") {
@@ -910,6 +913,7 @@ function navigate(page) {
   if(page==="monitor"){renderMonitor(main);return;}
   if(page==="reports"){renderAnalytics(main);return;}
   if(page==="marketing"){renderMarketing(main);return;}
+  if(page==="marketplace"){renderMarketplace(main);return;}
   if(page==="deliveries"){renderDeliveryCenter(main);return;}
   if(page==="rewards"){renderRewards(main);return;}
   if(page==="customers"){renderCRM(main);return;}
@@ -1987,4 +1991,26 @@ function renderMarketing(main){
  if(!d.rows.length)list.append(node("p","Nenhuma campanha cadastrada."));draw();}catch(e){status.textContent=e.message;}}
  async function save(draft){const at=new Date(when.value);if(!Number.isFinite(at.getTime()))throw Error("Informe a data e hora.");if(!await confirmInApp(draft?"Salvar rascunho?":"Autorizar a publicação automática neste canal?"))return;await post({action:"create",draft,name:name.value,kind:kind.value,channel_id:channel.value.trim(),title:title.value,message:message.value,image_url:image.value,coupon_id:coupon.value,scheduled_at:at.toISOString()});toast(draft?"Rascunho salvo.":"Campanha agendada.",true);await load();}
  box.append(node("p","Selecione um canal da própria loja. Para campanhas VIP, configure um canal exclusivo no Discord; o Marketing não altera permissões nem restringe o acesso ao cupom."),field("Nome interno",name),field("Tipo",kind),field("ID do canal",channel),field("Título",title),field("Mensagem",message),field("URL HTTPS da arte (opcional)",image),field("Cupom",coupon),field("Data e hora local do dispositivo",when),button("Criar texto no ZYNOX AI",()=>navigate("ai")),button("Criar arte no Studio",()=>navigate("studio")),node("h3","Prévia do anúncio"),preview,button("Salvar rascunho",()=>save(true)),button("Agendar publicação",()=>save(false)),node("p","Publicação verificada periodicamente. Nenhum ping automático ou reenvio de resultado incerto."),status,list);main.append(box);draw();load();
+}
+
+function renderMarketplace(main){
+ const id=ZYNOX.store?.id;if(!id)return;
+ const box=panel("ZYNOX Marketplace","Divulgue sua loja no catálogo público da plataforma mediante aprovação.");
+ const status=node("p","Carregando..."),description=node("textarea",undefined,"control-input"),category=node("select",undefined,"control-input"),visible=node("input");visible.type="checkbox";description.maxLength=500;description.rows=4;
+ const names={software:"Software",design:"Design",educacao:"Educação",servicos:"Serviços",jogos:"Jogos",outros:"Outros"};
+ const link=node("a","Abrir Marketplace");link.href="/marketplace";link.target="_blank";link.rel="noopener noreferrer";
+ const submit=button("Salvar perfil comercial",async()=>{if(!await confirmInApp("Salvar perfil? Se aprovado e visível, o catálogo de produtos ficará público no Marketplace."))return;await api("/api/commerce/marketplace",{store_id:id,visible:visible.checked,description:description.value,category:category.value});toast("Perfil atualizado.",true);await load();});submit.disabled=true;
+ async function load(){try{const d=await api("/api/commerce/marketplace?store="+encodeURIComponent(id));if(!box.isConnected)return;category.replaceChildren(...d.categories.map(k=>new Option(names[k],k)));const m=d.profile;if(m){category.value=m.category;description.value=m.description;visible.checked=!!m.visible;status.textContent="Moderação: "+({pending:"Aguardando análise",approved:"Aprovada",rejected:"Reprovada"})[m.status]+(m.visible?" · Visibilidade solicitada":" · Oculta");}else status.textContent="Sua loja ainda não participa.";submit.disabled=false;}catch(e){status.textContent=e.message;}}
+ box.append(link,status,field("Categoria",category),field("Descrição comercial pública",description),field("Participar do catálogo público",visible),submit,node("p","Alterar categoria ou descrição exige nova revisão. Desativar a visibilidade remove a loja da descoberta pública, mas não desativa o endereço direto da vitrine."));main.append(box);load();
+}
+async function controlMarketplace(container){
+ const d=await api("/api/control/marketplace"),box=panel("Moderação do Marketplace","Analise perfis, avaliações e denúncias.");
+ const post=async b=>{await api("/api/control/marketplace",b);toast("Moderação registrada.",true);await renderControl("marketplace");};
+ box.append(node("h3","Lojas"));
+ for(const m of d.profiles){const c=node("article",undefined,"control-item");c.append(node("h3",m.name),node("p",m.category+" · "+m.status+(m.visible?" · Visibilidade solicitada":" · Oculta")),node("p",m.description),button("Aprovar",()=>post({action:"profile",store_id:m.store_id,status:"approved",featured:false})),button("Aprovar e destacar",()=>post({action:"profile",store_id:m.store_id,status:"approved",featured:true})),button("Retirar do catálogo",async()=>{if(await confirmInApp("Retirar esta loja do Marketplace?"))await post({action:"profile",store_id:m.store_id,status:"rejected",featured:false});},true));box.append(c);}
+ box.append(node("h3","Denúncias abertas"));
+ for(const r of d.reports){const c=node("article",undefined,"control-item");c.append(node("p",r.name+" · "+r.reason+" · "+formatDate(r.created_at)),button("Marcar como analisada",()=>post({action:"resolve",id:r.id})));box.append(c);}
+ box.append(node("h3","Avaliações pendentes"));
+ for(const r of d.reviews){const c=node("article",undefined,"control-item");c.append(node("p",r.name+" · "+r.rating+"/5"),node("p",r.comment),button("Publicar avaliação",()=>post({action:"review",store_id:r.store_id,user_id:r.user_id,status:"approved"})),button("Rejeitar",()=>post({action:"review",store_id:r.store_id,user_id:r.user_id,status:"rejected"}),true));box.append(c);}
+ container.append(box);
 }
