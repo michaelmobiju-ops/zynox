@@ -28,6 +28,7 @@ const pageNames = {
   marketing: "ZYNOX Marketing",
   marketplace: "ZYNOX Marketplace",
   developerapi: "ZYNOX API",
+  backup: "ZYNOX Backup",
   shield: "ZYNOX Shield",
   reports: "ZYNOX Analytics",
   integrations: "Integrações",
@@ -916,6 +917,7 @@ function navigate(page) {
   if(page==="marketing"){renderMarketing(main);return;}
   if(page==="marketplace"){renderMarketplace(main);return;}
   if(page==="developerapi"){renderDeveloperApi(main);return;}
+  if(page==="backup"){renderBackup(main);return;}
   if(page==="deliveries"){renderDeliveryCenter(main);return;}
   if(page==="rewards"){renderRewards(main);return;}
   if(page==="customers"){renderCRM(main);return;}
@@ -2041,4 +2043,33 @@ function renderDeveloperApi(main){
  const docs=node("a","Documentação da API v1");docs.href="/api-docs.html";docs.target="_blank";docs.rel="noopener noreferrer";
  create.disabled=createWebhook.disabled=true;
  box.append(docs,status,node("h3","Credenciais"),field("Nome",name),...checks.map(c=>c.field),create,secret,list,node("h3","Webhooks"),node("p","Eventos sale.paid e sale.delivered. Somente destinos HTTPS aprovados pela administração são aceitos."),field("Endpoint autorizado",endpoint),createWebhook,hooks,node("h3","Histórico de entregas"),history);main.append(box);load();
+}
+
+function renderBackup(main){
+ const id=ZYNOX.store?.id;if(!id)return;
+ const box=panel("ZYNOX Backup","Arquivos criptografados e restauração seletiva das configurações da loja.");
+ const status=node("p","Carregando..."),list=node("div"),automatic=node("input");automatic.type="checkbox";
+ const post=b=>api("/api/commerce/backup",{store_id:id,...b});
+ const save=button("Salvar frequência",async()=>{await post({action:"settings",enabled:automatic.checked});toast("Preferência salva.",true);await load();});
+ const create=button("Criar backup manual",async()=>{await post({action:"create"});toast("Backup criado.",true);await load();});
+ save.disabled=create.disabled=true;
+ async function load(){
+ try{const d=await api("/api/commerce/backup?store="+encodeURIComponent(id));if(!box.isConnected)return;automatic.checked=!!d.settings.enabled;save.disabled=create.disabled=!d.available;
+ status.textContent=(d.available?"Criptografia configurada.":"Configure BACKUP_ENCRYPTION_KEY na Cloudflare.")+" · "+d.backups.length+"/30 backups · Última tentativa automática: "+(d.settings.last_auto_at?formatDate(d.settings.last_auto_at):"Nunca");
+ list.replaceChildren();
+ for(const b of d.backups){
+ const c=node("article",undefined,"control-item"),detail=node("div");
+ c.append(node("h3",({manual:"Backup manual",automatic:"Backup automático",pre_restore:"Backup pré-restauração"})[b.kind]),node("p",formatDate(b.created_at)+" · "+Math.ceil(b.size_bytes/1024)+" KB"));
+ const download=node("a","Baixar arquivo criptografado");download.href="/api/commerce/backup?"+new URLSearchParams({store:id,download:b.id});download.download="zynox-backup-"+b.id+".zynox";c.append(download);
+ const inspect=button("Verificar integridade e restaurar",async()=>{const data=await post({action:"inspect",id:b.id});const s=data.summary;detail.replaceChildren(node("p","Integridade verificada · "+s.products+" produtos · "+s.variants+" variações · "+s.stock+" registros de estoque disponível · "+s.flows+" automações"));
+ const opts=[["branding","Identidade visual",s.branding],["shield","Limites de proteção",s.shield],["products","Apresentação de produtos existentes",s.products>0&&s.products<=40]];
+ const controls=opts.map(([key,label,allowed])=>{const input=node("input");input.type="checkbox";input.disabled=!allowed;detail.append(field(label,input));return {key,input};});
+ detail.append(node("p","Não recria produtos apagados, não altera preços, não reativa estoque ou licenças e não republica anúncios. A restauração de produtos é limitada a 40 registros."),button("Restaurar seleção",async()=>{const sections=controls.filter(x=>x.input.checked&&!x.input.disabled).map(x=>x.key);if(!sections.length)throw Error("Selecione uma seção.");if(!await confirmInApp("Substituir as configurações selecionadas? Um backup do estado atual será criado antes."))return;await post({action:"restore",id:b.id,sections,confirm:"RESTAURAR"});toast("Restauração concluída.",true);await load();}));
+ });
+ inspect.disabled=!d.available;c.append(inspect,button("Excluir backup",async()=>{if(await confirmInApp("Excluir permanentemente este backup?")){await post({action:"delete",id:b.id});await load();}},true),detail);list.append(c);
+ }
+ if(!d.backups.length)list.append(node("p","Nenhum backup criado."));
+ }catch(e){status.textContent=e.message;}
+ }
+ box.append(node("p","Backups automáticos diários quando ativados, com retenção de sete dias. Arquivos manuais e pré-restauração permanecem até a exclusão. Máximo de 30 arquivos por loja."),field("Backup automático diário",automatic),save,create,status,node("p","Os arquivos incluem configurações, produtos, variações, automações e estoque disponível já criptografado. A restauração direta é limitada à identidade visual, limites de segurança e apresentação de produtos existentes. Não há importação de arquivos externos nesta versão."),list);main.append(box);load();
 }
