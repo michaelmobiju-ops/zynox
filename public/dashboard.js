@@ -1790,18 +1790,20 @@ function renderStudio(main){
  const box=panel("ZYNOX AI","Converse, peça ideias, tire dúvidas e crie imagens em um único chat.");
  const tutorial=node("section",undefined,"studio-tutorial");
  tutorial.append(node("h3","Como funciona"));
- const steps=node("ol");for(const step of ["Escreva normalmente no chat. A IA considera as últimas mensagens desta conversa.","Para criar imagens, toque em Gerar imagem e escolha o formato, ou peça explicitamente para criar um logo, banner ou imagem.","Os pedidos de imagem retornam apenas a arte. Textos e ideias retornam texto.","O contexto fica nesta sessão da página. Não envie senhas, tokens, keys ou dados pessoais; as mensagens são processadas pela Cloudflare Workers AI."])steps.append(node("li",step));tutorial.append(steps);
+ const steps=node("ol");for(const step of ["Escreva normalmente no chat. A IA considera as últimas mensagens desta conversa.","Para criar imagens, toque em Gerar imagem e escolha o formato, ou peça explicitamente para criar um logo, banner ou imagem.","Os pedidos de imagem retornam apenas a arte. Textos e ideias retornam texto.","As conversas e imagens são salvas automaticamente neste navegador, separadas por conta. Não sincronizam entre aparelhos. Não envie senhas, tokens, keys ou dados pessoais; as mensagens são processadas pela Cloudflare Workers AI."])steps.append(node("li",step));tutorial.append(steps);
  const examples=node("div",undefined,"studio-actions"),tabs=node("div",undefined,"studio-actions");
  const chat=node("div",undefined,"studio-chat");chat.setAttribute("aria-label","Conversa criativa");chat.setAttribute("role","log");
  const prompt=node("textarea",undefined,"control-input studio-prompt");prompt.rows=3;prompt.maxLength=2000;
  const status=node("p","Verificando disponibilidade...", "studio-status");status.setAttribute("role","status");
  const format=node("select",undefined,"control-input");for(const [value,label] of [["avatar","Avatar / Logo — quadrado"],["banner","Banner — horizontal 5:2"],["portrait","Poster — vertical 9:16"],["square","Post — quadrado"],["image","Imagem livre"]])format.append(new Option(label,value));
  const formatField=field("Formato da imagem",format);
- let mode="ideas",available=false,busy=false,checking=false;const history=[];
+ let mode="ideas",available=false,busy=false,checking=false,loadingHistory=true,thread=crypto.randomUUID(),title="",saveFailed=false;const history=[];
  const imageRequest=s=>/^(?:por favor[, ]+)?(?:crie|gere|faça|desenhe|produza|quero criar|quero gerar|quero)\s+(?:(?:um|uma|o|a)\s+)?(?:imagem|banner|logo(?:tipo)?|arte|avatar|foto de perfil|pôster|poster)\b/i.test(s.trim());
- function syncComposer(){prompt.disabled=busy;send.disabled=busy||checking;send.textContent=busy?"Gerando...":"Enviar";}
+ function syncComposer(){prompt.disabled=busy||loadingHistory;send.disabled=busy||checking||loadingHistory;send.textContent=busy?"Gerando...":"Enviar";}
  const quota=node("p","","studio-status"),gallery=node("section",undefined,"studio-gallery"),account=ZYNOX.user?.id;
- const objects=new Set();
+ const objects=new Set(),chatObjects=new Set();
+ const historySelect=node("select",undefined,"control-input"),historyStatus=node("p","Carregando histórico...","studio-status");historySelect.setAttribute("aria-label","Histórico de conversas");
+ const storage=window.ZynoxChatHistory;
  const observer=new MutationObserver(()=>{if(!box.isConnected){for(const u of objects)URL.revokeObjectURL(u);observer.disconnect();}});observer.observe(main,{childList:true,subtree:true});
  function objectUrl(blob){const url=URL.createObjectURL(blob);objects.add(url);return url;}
  async function updateQuota(){checking=true;syncComposer();try{const d=await api("/api/chat/status");if(!box.isConnected)return;available=d.available;const fmt=n=>n===null?"Ilimitado":String(n);quota.textContent="Limite do plano: "+fmt(d.limits.images)+" imagens / "+fmt(d.limits.ideas)+" ideias. Disponível hoje: "+fmt(d.remaining.images)+" / "+fmt(d.remaining.ideas)+(d.global_cap_enabled?" · teto global ativo":"")+" (renovação 00:00 UTC).";if(!available)status.textContent="Workers AI indisponível. Confira AI e CHAT_RATE_LIMITER na Cloudflare.";return available;}catch(e){available=false;quota.textContent="Não foi possível consultar as cotas.";status.textContent=e.message;return false;}finally{checking=false;syncComposer();}}
@@ -1831,10 +1833,24 @@ function renderStudio(main){
    }),button("Fechar",()=>form.remove()));wrap.querySelector(".studio-apply-form")?.remove();wrap.append(form);await refresh();
   }));return wrap;
  }
- function saveButton(record){return button("Guardar no histórico",async()=>{await window.ZynoxStudioGallery.add(account,record);toast("Criação guardada neste aparelho.",true);await showGallery();});}
+ function renderRecord(r){
+  if(!box.isConnected)return;
+  if(r.blob){const url=objectUrl(r.blob);chatObjects.add(url);const item=node("article",undefined,"studio-message studio-assistant"),img=node("img");img.src=url;img.alt="Imagem criada pela ZYNOX AI";img.className="studio-art";const download=node("a","Salvar imagem","control-button");download.href=url;download.download="zynox-ai-"+(r.format||"image")+"."+(r.blob.type==="image/png"?"png":"jpg");item.append(img,download,applyButton(r.blob));chat.append(item);}
+  else if(r.role==="error"){const item=addMessage("studio-assistant",r.content);item.classList.add("studio-error");}
+  else addMessage(r.role==="user"?"studio-user":"studio-assistant",r.content);
+  chat.scrollTop=chat.scrollHeight;
+ }
+ function clearView(){for(const u of chatObjects){URL.revokeObjectURL(u);objects.delete(u);}chatObjects.clear();history.length=0;chat.replaceChildren();}
+ async function refreshThreads(){const rows=await storage.list(account);if(!box.isConnected)return rows;historySelect.replaceChildren(new Option("Nova conversa",""),...rows.map(r=>new Option(r.title+" · "+new Date(r.updated).toLocaleDateString("pt-BR"),r.id)));historySelect.value=rows.some(r=>r.id===thread)?thread:"";return rows;}
+ async function persist(id,record,conversationTitle){try{await storage.append(account,id,record,conversationTitle);if(box.isConnected){historyStatus.textContent=saveFailed?"Algumas mensagens não puderam ser salvas.":"Histórico salvo automaticamente neste aparelho.";await refreshThreads();}}catch(e){saveFailed=true;if(box.isConnected)historyStatus.textContent="Não foi possível salvar no aparelho: "+(e.message||"armazenamento indisponível");}}
+ async function openThread(id){if(busy||loadingHistory)return;loadingHistory=true;syncComposer();try{const rows=id?await storage.messages(account,id):[];if(!box.isConnected)return;clearView();thread=id||crypto.randomUUID();title=rows.find(r=>r.role==="user")?.content||"";for(const r of rows){renderRecord(r);if(!r.blob&&["user","assistant"].includes(r.role))history.push({role:r.role,content:r.content});}if(history.length>8)history.splice(0,history.length-8);prompt.value="";choose("ideas");await refreshThreads();}catch(e){historyStatus.textContent="Histórico indisponível: "+e.message;}finally{loadingHistory=false;syncComposer();}}
+ historySelect.addEventListener("change",()=>{if(busy||loadingHistory){historySelect.value=thread;return;}openThread(historySelect.value);});
+ const historyBar=node("div",undefined,"studio-history-bar");
+ historyBar.append(field("Histórico de conversas",historySelect),button("Nova conversa",()=>openThread("")),button("Excluir conversa",async()=>{if(busy||loadingHistory||!historySelect.value)return;if(!await confirmInApp("Excluir esta conversa e suas imagens deste aparelho?"))return;await storage.remove(account,thread);await openThread("");},true));
+
  const imageTab=button("Gerar imagem",()=>choose("image")),ideaTab=button("Conversar",()=>choose("ideas"));
  function choose(next){mode=next;imageTab.setAttribute("aria-pressed",String(mode==="image"));ideaTab.setAttribute("aria-pressed",String(mode==="ideas"));formatField.hidden=mode!=="image";prompt.placeholder=mode==="image"?"Ex.: Logo de bot com letra Z, preto e roxo neon, estilo futurista...":"Escreva sua mensagem...";}
- tabs.append(ideaTab,imageTab,button("Nova conversa",async()=>{if(!busy&&!checking&&await confirmInApp("Limpar esta conversa? As criações guardadas continuam no aparelho.")){history.length=0;chat.replaceChildren();prompt.value="";choose("ideas");}}));examples.append(button("Exemplo de logo",()=>{choose("image");format.value="avatar";prompt.value="Crie um logo minimalista de bot Discord com uma letra Z, roxo neon, preto e brilho discreto.";prompt.focus();}),button("Exemplo de banner",()=>{choose("image");format.value="banner";prompt.value="Crie um banner futurista para uma loja digital, preto e dourado, com iluminação cinematográfica e elementos centralizados.";prompt.focus();}),button("Exemplo de nomes",()=>{choose("ideas");prompt.value="Sugira 10 nomes curtos, modernos e memoráveis para um bot de vendas no Discord.";prompt.focus();}));
+ tabs.append(ideaTab,imageTab);examples.append(button("Exemplo de logo",()=>{choose("image");format.value="avatar";prompt.value="Crie um logo minimalista de bot Discord com uma letra Z, roxo neon, preto e brilho discreto.";prompt.focus();}),button("Exemplo de banner",()=>{choose("image");format.value="banner";prompt.value="Crie um banner futurista para uma loja digital, preto e dourado, com iluminação cinematográfica e elementos centralizados.";prompt.focus();}),button("Exemplo de nomes",()=>{choose("ideas");prompt.value="Sugira 10 nomes curtos, modernos e memoráveis para um bot de vendas no Discord.";prompt.focus();}));
  function addMessage(who,value){const item=node("article",undefined,"studio-message "+who);item.append(node("p",value));chat.append(item);chat.scrollTop=chat.scrollHeight;return item;}
  async function formatImage(blob,kind){
   if(kind==="image")return blob;
@@ -1847,28 +1863,29 @@ function renderStudio(main){
   }finally{bitmap.close();}
  }
  const send=button("Enviar",async()=>{
-  if(busy||checking)return;const message=prompt.value.trim(),kind=mode==="image"||imageRequest(message)?"image":"ideas",shape=mode==="image"?format.value:/banner/i.test(message)?"banner":"avatar";if(!message){status.textContent="Descreva o que deseja criar.";prompt.focus();return;}if(!available&&!(await updateQuota()))return;
-  busy=true;const started=performance.now();syncComposer();addMessage("studio-user",message);prompt.value="";status.textContent=kind==="image"?"Gerando imagem...":"ZYNOX AI está respondendo...";
+  if(busy||checking||loadingHistory)return;const message=prompt.value.trim(),kind=mode==="image"||imageRequest(message)?"image":"ideas",shape=mode==="image"?format.value:/banner/i.test(message)?"banner":"avatar";if(!message){status.textContent="Descreva o que deseja criar.";prompt.focus();return;}if(!available&&!(await updateQuota()))return;
+  busy=true;const started=performance.now(),currentThread=thread,created=Date.now();title=title||message;const currentTitle=title,userRecord={id:crypto.randomUUID(),role:"user",content:message,created};syncComposer();renderRecord(userRecord);prompt.value="";status.textContent=kind==="image"?"Gerando imagem...":"ZYNOX AI está respondendo...";
   try{
+   await persist(currentThread,userRecord,currentTitle);
    const res=await fetch("/api/chat/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:kind,format:shape,prompt:message,history:history.slice(-6).map(m=>({role:m.role,content:m.content.slice(0,1800)}))})});
    if(!res.ok){const error=await res.json();throw Error(error.error||"Geração indisponível.");}
-   if(!box.isConnected)return;
+   let record;
    if(kind==="image"){
     if(!res.headers.get("Content-Type")?.startsWith("image/"))throw Error("Resposta de imagem inválida.");
-    const blob=await formatImage(await res.blob(),shape);if(!box.isConnected)return;
-    const url=objectUrl(blob),item=node("article",undefined,"studio-message studio-assistant");
-    const img=node("img");img.src=url;img.alt="Imagem criada pelo ZYNOX Studio";img.className="studio-art";
-    const download=node("a","Salvar imagem","control-button");download.href=url;download.download="zynox-studio-"+shape+"."+ (blob.type==="image/png"?"png":"jpg");
-    item.append(img,download,applyButton(blob),saveButton({id:crypto.randomUUID(),mode:kind,format:shape,prompt:message,blob}));chat.append(item);
-    // Revoke the URL when the page is no longer in the document.
-    
-   }else{const data=await res.json();if(data.type!=="ideas")throw Error("Resposta inesperada.");history.push({role:"user",content:message},{role:"assistant",content:data.text});if(history.length>8)history.splice(0,history.length-8);const item=addMessage("studio-assistant",data.text);item.append(saveButton({id:crypto.randomUUID(),mode:kind,prompt:message,text:data.text}));}
+    const blob=await formatImage(await res.blob(),shape);
+    record={id:crypto.randomUUID(),role:"assistant",blob,format:shape,created:Math.max(Date.now(),created+1)};
+   }else{const data=await res.json();if(data.type!=="ideas"||typeof data.text!=="string")throw Error("Resposta inesperada.");record={id:crypto.randomUUID(),role:"assistant",content:data.text,created:Math.max(Date.now(),created+1)};history.push({role:"user",content:message},{role:"assistant",content:data.text});if(history.length>8)history.splice(0,history.length-8);}
+   if(box.isConnected)renderRecord(record);
+   await persist(currentThread,record,currentTitle);
+   if(!box.isConnected)return;
    if(kind==="image")choose("ideas");chat.scrollTop=chat.scrollHeight;status.textContent="Resposta concluída em "+((performance.now()-started)/1000).toLocaleString("pt-BR",{maximumFractionDigits:1})+" s.";
-  }catch(e){status.textContent=e.message;prompt.value=message;}finally{busy=false;syncComposer();if(box.isConnected)await updateQuota();}
+  }catch(e){const errorRecord={id:crypto.randomUUID(),role:"error",content:e.message||"Não foi possível responder.",created:Math.max(Date.now(),created+1)};if(box.isConnected){status.textContent=errorRecord.content;prompt.value=message;renderRecord(errorRecord);}await persist(currentThread,errorRecord,currentTitle);}finally{busy=false;syncComposer();if(box.isConnected)await updateQuota();}
  });
  prompt.disabled=false;prompt.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click();}});
- const composer=node("div",undefined,"studio-composer");composer.append(field("Sua mensagem",prompt),send);box.append(tutorial,examples,tabs,formatField,quota,chat,status,composer,button("Verificar conexão novamente",async()=>{if(!busy&&!checking&&await updateQuota())status.textContent="Conexão disponível. Envie sua mensagem.";}),gallery);main.append(box);choose("ideas");
+ const composer=node("div",undefined,"studio-composer");composer.append(field("Sua mensagem",prompt),send);const conversation=node("section",undefined,"studio-conversation");conversation.append(historyBar,historyStatus,chat,status,tabs,formatField,composer);const oldGallery=node("details");oldGallery.append(node("summary","Criações salvas anteriormente"),gallery);box.append(tutorial,quota,conversation,button("Verificar conexão novamente",async()=>{if(!busy&&!checking&&await updateQuota())status.textContent="Conexão disponível. Envie sua mensagem.";}),oldGallery);main.append(box);choose("ideas");syncComposer();
  updateQuota().then(ok=>{if(box.isConnected&&ok)status.textContent="Como posso ajudar?";});showGallery();
+ (async()=>{try{const rows=await refreshThreads();loadingHistory=false;if(rows.length)await openThread(rows[0].id);historyStatus.textContent="Histórico automático neste aparelho. Não sincroniza entre dispositivos.";}catch(e){historyStatus.textContent="Histórico indisponível: "+e.message;}finally{loadingHistory=false;syncComposer();}})();
+
 }
 
 async function controlStudioLimits(container){
