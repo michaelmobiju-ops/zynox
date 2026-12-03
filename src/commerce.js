@@ -1,3 +1,4 @@
+import {migrationApi} from "./migration.js";
 import {backupApi} from "./backup.js";
 import {apiManagement} from "./public-api.js";
 import {marketplaceSeller} from "./marketplace.js";
@@ -31,6 +32,7 @@ export async function commerce(request,env,storeChannels){
  const list=async(sql,...args)=>(await env.DB.prepare(sql).bind(...args).all()).results;
  if(path==="/api/commerce/analytics"||path==="/api/commerce/analytics/export")return analyticsApi(request,env,store);
  if(path==="/api/commerce/shield")return shieldApi(request,env,store,body);
+ if(path==="/api/commerce/migration")return migrationApi(request,env,store,body,storeChannels);
  if(path==="/api/commerce/backup")return backupApi(request,env,store,body);
  if(path==="/api/commerce/api")return apiManagement(request,env,store,body);
  if(path==="/api/commerce/marketplace")return marketplaceSeller(request,env,store,body);

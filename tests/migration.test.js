@@ -1,0 +1,4 @@
+import test from "node:test";import assert from "node:assert/strict";import {parseMigrationCsv,productGroups} from "../src/migration.js";
+test("CSV supports BOM, quoted delimiters, escaped quotes and line breaks",()=>{const rows=parseMigrationCsv('\uFEFFnome;descricao;variacao;preco_centavos\r\n"Loja; A";"Linha 1\nLinha ""2""";Mensal;1000\r\n',"products");assert.deepEqual(rows,[["Loja; A",'Linha 1\nLinha "2"',"Mensal","1000"]]);});
+test("malformed and oversized CSV rejected",()=>{assert.throws(()=>parseMigrationCsv('key\n"abc',"stock"));assert.throws(()=>parseMigrationCsv("key\n"+Array(51).fill("abc").join("\n"),"stock"));assert.throws(()=>parseMigrationCsv("bad\nabc","stock"));});
+test("product grouping rejects duplicate variants and invalid prices",()=>{const g=productGroups([["A","desc","Mensal","100"],["a","desc","mensal","100"],["B","","x","0"]]);assert.equal(g.groups.length,1);assert.equal(g.errors.length,2);});
