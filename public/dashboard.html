@@ -7,8 +7,8 @@
   <title>ZYNOX | Dashboard</title>
   <link rel="stylesheet" href="/dashboard.css?v=monitor-1">
   <script src="/studio-gallery.js?v=1" defer></script>
-  <script src="/dashboard.js?v=plans-2" defer></script>
-<link rel="icon" href="/zynox-logo.svg" type="image/svg+xml"><link rel="stylesheet" href="/neon.css?v=4"><link rel="stylesheet" href="/studio.css?v=3"><link rel="stylesheet" href="/analytics.css?v=1"></head>
+  <script src="/dashboard.js?v=finalization-1" defer></script>
+<link rel="icon" href="/zynox-logo.svg" type="image/svg+xml"><link rel="stylesheet" href="/neon.css?v=5"><link rel="stylesheet" href="/studio.css?v=3"><link rel="stylesheet" href="/analytics.css?v=1"></head>
 
 <body>
 
@@ -36,55 +36,56 @@
 
       <nav id="navigation" aria-label="Menu principal">
 
-        <small>PRINCIPAL</small>
-
-        <button data-page="home" data-icon="⌂">Visão geral</button>
-        <button data-page="dashboard" data-icon="▤">Dashboard</button>
-
-        <small>GERENCIAMENTO</small>
-        <button data-page="servers" data-icon="◉">Servidores</button>
-        <button data-page="bot" data-icon="▣">Meu bot</button>
-
-        <button data-icon="⬡" data-page="products">Produtos</button>
-
-        <button data-icon="◫" data-page="sales">Vendas</button>
-        <button data-icon="⬡" data-page="deliveries">Central de entregas</button>
-        <button data-icon="♧" data-page="coupons">Cupons e ofertas</button>
-        <button data-icon="♧" data-page="customers">ZYNOX CRM</button>
-        <button data-icon="✦" data-page="rewards">ZYNOX Rewards</button>
-        <button data-icon="◇" data-page="productlicenses">ZYNOX License</button>
-        <button data-icon="◈" data-page="whitelabel">ZYNOX White Label</button>
-        <button data-icon="♙" data-page="staff">ZYNOX Staff</button>
-        <button data-icon="▣" data-page="tickets">Tickets</button>
-
-        <small>FINANCEIRO</small>
-
-        <button data-icon="◈" data-page="payments">Notificações de vendas</button>
-        <button data-icon="◇" data-page="gateways">Gateways e bancos</button>
-        <button data-icon="◉" data-page="wallet">Carteira digital · Em breve</button>
-
-        <small>FERRAMENTAS</small>
-        <button data-page="integrations" data-icon="◇">Integrações</button>
-
-        <button data-icon="✦" data-page="ai">ZYNOX AI</button>
-        <button data-icon="✧" data-page="studio">ZYNOX Studio</button>
-        <button data-icon="⚡" data-page="flow">ZYNOX Flow</button>
-        <button data-icon="◈" data-page="marketing">ZYNOX Marketing</button>
-        <button data-icon="◇" data-page="marketplace">ZYNOX Marketplace</button>
-        <button data-icon="⌘" data-page="developerapi">ZYNOX API</button>
-        <button data-icon="▣" data-page="backup">ZYNOX Backup</button>
-        <button data-icon="⇄" data-page="migration">ZYNOX Migration</button>
-        <button data-icon="☆" data-page="giveaways">ZYNOX Giveaways</button>
-        <button data-icon="♧" data-page="invites">ZYNOX Invites</button>
-        <button data-icon="⛨" data-page="shield">ZYNOX Shield</button>
-        <button data-icon="▥" data-page="reports">ZYNOX Analytics</button>
-
-        <small>CONTA</small>
-
-        <button data-icon="♢" data-page="plans">Atualizar plano</button>
-        <button data-icon="⚙" data-page="settings">Configurações</button>
-        <button data-icon="♧" data-page="support">Suporte</button>
-
+        <div class="menu-search"><label for="menu-search">Buscar no menu</label><input id="menu-search" type="search" placeholder="Ex.: vendas, IA, estoque" autocomplete="off"><p id="menu-empty" hidden role="status">Nenhum módulo encontrado.</p></div>
+        <section class="menu-group" aria-label="PRINCIPAL"><small>PRINCIPAL</small>
+          <button data-page="home" data-icon="⌂">Visão geral</button>
+          <button data-page="dashboard" data-icon="▤">Dashboard</button>
+          <button data-page="servers" data-icon="◉">Servidores</button>
+          <button data-page="bot" data-icon="▣">Meu bot</button>
+        </section>
+        <section class="menu-group" aria-label="COMÉRCIO"><small>COMÉRCIO</small>
+          <button data-icon="⬡" data-page="products">Produtos</button>
+          <button data-icon="◫" data-page="sales">Vendas</button>
+          <button data-icon="⬡" data-page="deliveries">Central de entregas</button>
+          <button data-icon="♧" data-page="coupons">Cupons e ofertas</button>
+          <button data-icon="◇" data-page="productlicenses">ZYNOX License</button>
+        </section>
+        <section class="menu-group" aria-label="CLIENTES E EQUIPE"><small>CLIENTES E EQUIPE</small>
+          <button data-icon="♧" data-page="customers">ZYNOX CRM</button>
+          <button data-icon="▣" data-page="tickets">Tickets</button>
+          <button data-icon="✦" data-page="rewards">ZYNOX Rewards</button>
+          <button data-icon="♙" data-page="staff">ZYNOX Staff</button>
+        </section>
+        <section class="menu-group" aria-label="DIVULGAÇÃO"><small>DIVULGAÇÃO</small>
+          <button data-icon="◈" data-page="marketing">ZYNOX Marketing</button>
+          <button data-icon="◇" data-page="marketplace">ZYNOX Marketplace</button>
+          <button data-icon="☆" data-page="giveaways">ZYNOX Giveaways</button>
+          <button data-icon="♧" data-page="invites">ZYNOX Invites</button>
+        </section>
+        <section class="menu-group" aria-label="FINANCEIRO"><small>FINANCEIRO</small>
+          <button data-icon="◈" data-page="payments">Notificações de vendas</button>
+          <button data-icon="◇" data-page="gateways">Gateways e bancos</button>
+          <button data-icon="▥" data-page="reports">ZYNOX Analytics</button>
+          <button data-icon="◉" data-page="wallet">Carteira digital · Em breve</button>
+        </section>
+        <section class="menu-group" aria-label="CRIAÇÃO E AUTOMAÇÃO"><small>CRIAÇÃO E AUTOMAÇÃO</small>
+          <button data-icon="✦" data-page="ai">ZYNOX AI</button>
+          <button data-icon="✧" data-page="studio">ZYNOX Studio</button>
+          <button data-icon="⚡" data-page="flow">ZYNOX Flow</button>
+          <button data-icon="◈" data-page="whitelabel">ZYNOX White Label</button>
+        </section>
+        <section class="menu-group" aria-label="SEGURANÇA E INTEGRAÇÕES"><small>SEGURANÇA E INTEGRAÇÕES</small>
+          <button data-icon="⛨" data-page="shield">ZYNOX Shield</button>
+          <button data-icon="⌘" data-page="developerapi">ZYNOX API</button>
+          <button data-page="integrations" data-icon="◇">Integrações</button>
+          <button data-icon="▣" data-page="backup">ZYNOX Backup</button>
+          <button data-icon="⇄" data-page="migration">ZYNOX Migration</button>
+        </section>
+        <section class="menu-group" aria-label="CONTA"><small>CONTA</small>
+          <button data-icon="♢" data-page="plans">Atualizar plano</button>
+          <button data-icon="⚙" data-page="settings">Configurações</button>
+          <button data-icon="♧" data-page="support">Suporte</button>
+        </section>
         <div id="admin-navigation" hidden>
           <small>ADMINISTRAÇÃO</small>
           <button data-icon="⚙" data-page="control">Zynox Control</button>
@@ -153,5 +154,5 @@
 
   </div>
 
-<script src="/neon-nav.js?v=3" defer></script></body>
+<script src="/neon-nav.js?v=4" defer></script></body>
 </html>
