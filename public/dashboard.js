@@ -27,6 +27,7 @@ const pageNames = {
   flow: "ZYNOX Flow",
   marketing: "ZYNOX Marketing",
   marketplace: "ZYNOX Marketplace",
+  developerapi: "ZYNOX API",
   shield: "ZYNOX Shield",
   reports: "ZYNOX Analytics",
   integrations: "Integrações",
@@ -914,6 +915,7 @@ function navigate(page) {
   if(page==="reports"){renderAnalytics(main);return;}
   if(page==="marketing"){renderMarketing(main);return;}
   if(page==="marketplace"){renderMarketplace(main);return;}
+  if(page==="developerapi"){renderDeveloperApi(main);return;}
   if(page==="deliveries"){renderDeliveryCenter(main);return;}
   if(page==="rewards"){renderRewards(main);return;}
   if(page==="customers"){renderCRM(main);return;}
@@ -2013,4 +2015,30 @@ async function controlMarketplace(container){
  box.append(node("h3","Avaliações pendentes"));
  for(const r of d.reviews){const c=node("article",undefined,"control-item");c.append(node("p",r.name+" · "+r.rating+"/5"),node("p",r.comment),button("Publicar avaliação",()=>post({action:"review",store_id:r.store_id,user_id:r.user_id,status:"approved"})),button("Rejeitar",()=>post({action:"review",store_id:r.store_id,user_id:r.user_id,status:"rejected"}),true));box.append(c);}
  container.append(box);
+}
+
+function renderDeveloperApi(main){
+ const id=ZYNOX.store?.id;if(!id)return;
+ const box=panel("ZYNOX API","Integre seu sistema à loja com credenciais independentes e permissões específicas.");
+ const status=node("p","Carregando..."),name=input("Nome da integração"),endpoint=input("https://seu-dominio.com/webhook"),list=node("div"),hooks=node("div"),history=node("div"),secret=node("div");
+ const labels={"products:read":"Consultar produtos","stock:read":"Consultar estoque","orders:read":"Consultar pedidos"};
+ const checks=Object.entries(labels).map(([k,v])=>{const c=node("input");c.type="checkbox";return {scope:k,control:c,field:field(v,c)};});
+ const post=b=>api("/api/commerce/api",{store_id:id,...b});
+ function showSecret(label,value){
+  const line=input("Segredo");line.value=value;line.readOnly=true;line.autocomplete="off";line.spellcheck=false;
+  secret.replaceChildren(node("h3",label),node("p","Copie agora. Não será exibido novamente. Não compartilhe nem coloque em código público."),line,button("Copiar",async()=>{await navigator.clipboard.writeText(value);toast("Copiado.",true);}),button("Ocultar",()=>secret.replaceChildren()));
+ }
+ const create=button("Gerar credencial",async()=>{const scopes=checks.filter(c=>c.control.checked).map(c=>c.scope);if(!scopes.length)throw Error("Escolha pelo menos uma permissão.");const d=await post({action:"create",name:name.value,scopes});showSecret("Nova credencial",d.token);name.value="";await load();});
+ const createWebhook=button("Cadastrar webhook",async()=>{if(!await confirmInApp("Autorizar envio de eventos de pedidos ao endpoint informado?"))return;const d=await post({action:"webhook_create",url:endpoint.value.trim()});showSecret("Segredo de assinatura HMAC",d.secret);endpoint.value="";await load();});
+ async function load(){try{const d=await api("/api/commerce/api?store="+encodeURIComponent(id));if(!box.isConnected)return;list.replaceChildren();hooks.replaceChildren();history.replaceChildren();create.disabled=false;createWebhook.disabled=!d.webhooks_configured;status.textContent=d.webhooks_configured?"API e webhooks configurados.":"API disponível. Webhooks exigem configuração pelo administrador.";
+ for(const c of d.credentials){const card=node("article",undefined,"control-item");let scopes=[];try{scopes=JSON.parse(c.scopes);}catch{}card.append(node("h3",c.name),node("p","••••"+c.token_hint+" · "+(c.revoked_at?"Revogada":"Ativa")),node("p",scopes.map(k=>labels[k]||k).join(" · ")),node("p","Último uso: "+(c.last_used_at?formatDate(c.last_used_at):"Nunca")));if(!c.revoked_at)card.append(button("Revogar",async()=>{if(await confirmInApp("Revogar esta credencial imediatamente?")){await post({action:"revoke",id:c.id});await load();}},true));list.append(card);}
+ if(!d.credentials.length)list.append(node("p","Nenhuma credencial criada."));
+ for(const w of d.webhooks){const c=node("article",undefined,"control-item");c.append(node("p",w.url+" · "+(w.enabled?"Ativo":"Desativado")));if(w.enabled)c.append(button("Desativar",async()=>{if(await confirmInApp("Desativar este webhook?")){await post({action:"webhook_disable",id:w.id});await load();}},true));hooks.append(c);}
+ const states={sending:"Enviando",sent:"Entregue",failed:"Falhou",uncertain:"Resultado incerto"};
+ for(const r of d.deliveries)history.append(node("p",r.event+" · "+states[r.status]+" · "+formatDate(r.updated_at)));
+ if(!d.deliveries.length)history.append(node("p","Nenhuma entrega registrada."));
+ }catch(e){status.textContent=e.message;}}
+ const docs=node("a","Documentação da API v1");docs.href="/api-docs.html";docs.target="_blank";docs.rel="noopener noreferrer";
+ create.disabled=createWebhook.disabled=true;
+ box.append(docs,status,node("h3","Credenciais"),field("Nome",name),...checks.map(c=>c.field),create,secret,list,node("h3","Webhooks"),node("p","Eventos sale.paid e sale.delivered. Somente destinos HTTPS aprovados pela administração são aceitos."),field("Endpoint autorizado",endpoint),createWebhook,hooks,node("h3","Histórico de entregas"),history);main.append(box);load();
 }
