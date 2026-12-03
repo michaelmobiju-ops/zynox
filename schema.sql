@@ -375,7 +375,7 @@ WHEN NOT EXISTS(SELECT 1 FROM customers WHERE id=NEW.customer_id AND store_id=NE
 BEGIN SELECT RAISE(ABORT,'crm_customer_scope'); END;
 
 CREATE TABLE IF NOT EXISTS product_licenses(
- id TEXT PRIMARY KEY,store_id TEXT NOT NULL REFERENCES stores(id),label TEXT NOT NULL,key_hash TEXT NOT NULL UNIQUE,key_hint TEXT NOT NULL,
+ id TEXT PRIMARY KEY,store_id TEXT NOT NULL REFERENCES stores(id),label TEXT NOT NULL,key_hash TEXT NOT NULL UNIQUE,key_hint TEXT NOT NULL,account_hash TEXT,
  status TEXT NOT NULL DEFAULT 'active' CHECK(status IN('active','suspended','revoked')),expires_at TEXT,device_limit INTEGER NOT NULL CHECK(device_limit BETWEEN 1 AND 20),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS product_license_store ON product_licenses(store_id,created_at);
@@ -392,3 +392,13 @@ BEGIN
 END;
 CREATE TRIGGER IF NOT EXISTS product_license_device_log AFTER INSERT ON product_license_devices
 BEGIN INSERT INTO product_license_events(id,license_id,action) VALUES(lower(hex(randomblob(16))),NEW.license_id,'activated'); END;
+
+CREATE TABLE IF NOT EXISTS product_license_api_credentials(
+ store_id TEXT PRIMARY KEY REFERENCES stores(id),token_hash TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TRIGGER IF NOT EXISTS product_license_account_immutable BEFORE UPDATE OF account_hash ON product_licenses
+WHEN OLD.account_hash IS NOT NULL AND NEW.account_hash IS NOT OLD.account_hash
+BEGIN SELECT RAISE(ABORT,'license_account_immutable'); END;
+CREATE TRIGGER IF NOT EXISTS product_license_account_log AFTER UPDATE OF account_hash ON product_licenses
+WHEN OLD.account_hash IS NULL AND NEW.account_hash IS NOT NULL
+BEGIN INSERT INTO product_license_events(id,license_id,action) VALUES(lower(hex(randomblob(16))),NEW.id,'account_bound'); END;
