@@ -20,5 +20,5 @@ search.addEventListener("input",render);
  const id=location.pathname.split("/").filter(Boolean).at(-1);
  const response=await fetch("/api/storefront/"+encodeURIComponent(id));
  const data=await response.json();if(!response.ok)throw Error(data.error||"Não foi possível carregar a loja.");
- title.textContent=data.store.name;document.title=data.store.name+" • ZYNOX";products=data.products;render();
+ title.textContent=data.store.name;document.title=data.store.name+" • ZYNOX";const b=data.store.branding;if(b){if(/^#[0-9A-F]{6}$/i.test(b.accent))document.documentElement.style.setProperty("--brand-accent",b.accent);document.getElementById("brand-footer").textContent=b.footer||"";if(b.banner_url){try{const u=new URL(b.banner_url);if(u.protocol==="https:"){const img=document.getElementById("brand-banner");img.src=u.href;img.hidden=false;}}catch{}}}products=data.products;render();
 }catch(e){title.textContent="Loja indisponível";error.textContent=e.message;}})();

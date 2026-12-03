@@ -1,3 +1,4 @@
+import {getBranding,brandEmbed} from "./branding.js";
 const json=(x,s=200)=>Response.json(x,{status:s,headers:{"Cache-Control":"no-store"}});
 const fail=(error,s=400)=>json({error},s);
 const discord=(env,path,method="GET",body)=>fetch("https://discord.com/api/v10"+path,{method,headers:{Authorization:"Bot "+env.DISCORD_BOT_TOKEN,"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(9000)});
@@ -22,7 +23,7 @@ export async function ticketPanelApi(request,env,store,body){
  if(previous&&previous.channel_id!==channel)return fail("Para mudar de canal, crie um novo anúncio.",409);
  const id=previous?.id||crypto.randomUUID();
  const panel={id,mode,options_json:JSON.stringify(options)};
- const payload={embeds:[{title,description,color:0x7135ff}],components:components(panel),allowed_mentions:{parse:[]}};
+ const payload={embeds:[brandEmbed({title,description,color:0x7135ff},await getBranding(env,store.id),{accent:true,banner:true})],components:components(panel),allowed_mentions:{parse:[]}};
  const response=await discord(env,"/channels/"+channel+"/messages"+(previous?.message_id?"/"+previous.message_id:""),previous?.message_id?"PATCH":"POST",payload);
  if(!response.ok)return fail("O Discord recusou o anúncio. Confira se o bot pode enviar mensagens e embeds no canal.",502);
  const message=await response.json();
