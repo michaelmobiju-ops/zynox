@@ -22,7 +22,7 @@ const pageNames = {
   payments: "Pagamentos",
   gateways: "Gateways e bancos",
   wallet: "Carteira digital",
-  ai: "Zynox AI",
+  ai: "ZYNOX AI",
   studio: "ZYNOX Studio",
   reports: "Relatórios",
   integrations: "Integrações",
@@ -878,7 +878,7 @@ async function loadHomeDashboard() {
 function navigate(page) {
   if (!pageNames[page]) return;
   if(page==="monitor"&&!isOwner())page="home";
-  if (!ZYNOX.store && !["home","dashboard","servers","control","account","plans","licenses","support","notifications","monitor","studio"].includes(page)) page="servers";
+  if (!ZYNOX.store && !["home","dashboard","servers","control","account","plans","licenses","support","notifications","monitor","studio","ai"].includes(page)) page="servers";
 
   if (page === "stock") page="products";
   if (page === "automations") page="integrations";
@@ -1279,14 +1279,7 @@ function navigate(page) {
     return;
   }
 
-  if (page === "ai") {
-    const box=panel("Zynox AI","Assistente inteligente da ZYNOX.");
-    const status=node("p","Verificando disponibilidade..."),chat=node("div",undefined,"control-item"),prompt=node("textarea",undefined,"control-input"),send=button("Enviar",()=>{});
-    prompt.placeholder="Pergunte sobre sua loja...";prompt.disabled=true;send.disabled=true;
-    chat.append(node("h3","Zynox AI"),node("p","Em breve você poderá receber ajuda para organizar produtos, vendas e configurações da loja."));
-    box.append(chat,status,field("Mensagem",prompt),send);main.append(box);
-    api("/api/ai/status").then(d=>status.textContent=d.message).catch(e=>status.textContent=e.message);return;
-  }
+  if(page==="ai"){renderCommercialAI(main);return;}
   if (page === "support") {
     const box=panel("Suporte ZYNOX","Precisa de ajuda? Entre no servidor oficial da ZYNOX e abra um ticket para falar com nossa equipe.");
     box.append(node("p","Você também poderá entrar em contato diretamente pelo WhatsApp quando o número oficial for configurado."));
@@ -1872,4 +1865,25 @@ async function controlStudioLimits(container){
   if(!await confirmInApp("Alterar limites? Sem teto global, o consumo pode gerar cobranças."))return;
   await api("/api/control/studio-limits",{limits:editors.map(e=>({plan:e.plan,images:Number(e.images.value),ideas:Number(e.ideas.value),unlimited:e.unlimited.checked}))});toast("Limites atualizados.",true);await renderControl("studio-limits");
  }));container.append(box);
+}
+
+function renderCommercialAI(main){
+ const box=panel("ZYNOX AI","Seu assistente comercial para lojas digitais. Crie textos e planeje vendas sem sair da plataforma.");
+ const tutorial=node("section",undefined,"studio-tutorial");tutorial.append(node("h3","Como funciona"),node("p","Escolha uma categoria, descreva seu objetivo e envie. Revise o texto antes de usar. A IA não altera produtos nem envia mensagens automaticamente."),node("p","Não envie tokens, senhas, keys ou informações pessoais de clientes."));
+ const topics=[["description","Descrição de produto","Crie uma descrição para uma licença de software de 30 dias, sem inventar benefícios."],["marketing","Divulgação","Crie um anúncio para uma loja de produtos digitais no Discord."],["embed","Embed Discord","Crie um anúncio com título, descrição e chamada para comprar."],["strategy","Estratégia de vendas","Sugira formas de melhorar a apresentação de uma loja digital."],["promotion","Promoções","Sugira uma campanha promocional transparente para clientes recorrentes."],["setup","Configuração da loja","Sugira uma checklist para organizar uma nova loja no Discord."],["support","Atendimento","Escreva uma resposta cordial para um cliente com dúvida sobre entrega."]];
+ const category=node("select",undefined,"control-input"),examples=node("div",undefined,"studio-actions");
+ for(const [id,label] of topics)category.append(new Option(label,id));
+ const prompt=node("textarea",undefined,"control-input studio-prompt");prompt.rows=4;prompt.maxLength=2000;prompt.placeholder="Descreva o que você precisa...";
+ const status=node("p","Verificando disponibilidade...","studio-status"),quota=node("p","","studio-status"),chat=node("div",undefined,"studio-chat");chat.setAttribute("role","log");status.setAttribute("role","status");
+ let available=false,busy=false;
+ function add(who,text){const item=node("article",undefined,"studio-message "+who);item.append(node("p",text));chat.append(item);chat.scrollTop=chat.scrollHeight;return item;}
+ function loadExample(){prompt.value=topics.find(t=>t[0]===category.value)[2];prompt.focus();}
+ examples.append(button("Usar exemplo",loadExample),button("Limpar conversa",async()=>{if(!busy&&await confirmInApp("Limpar esta conversa?"))chat.replaceChildren();}),button("Abrir Studio",()=>navigate("studio")));
+ async function refresh(){try{const d=await api("/api/ai/status");if(!box.isConnected)return;available=d.available;send.disabled=!available||busy;prompt.disabled=!available||busy;quota.textContent="Textos e ideias restantes hoje: "+(d.remaining.ideas===null?"Ilimitados":d.remaining.ideas)+" (cota compartilhada com Studio).";}catch(e){available=false;send.disabled=true;prompt.disabled=true;status.textContent=e.message;}}
+ const send=button("Enviar",async()=>{if(!available||busy)return;const message=prompt.value.trim();if(!message)throw Error("Escreva sua solicitação.");busy=true;prompt.disabled=true;add("studio-user",message);prompt.value="";status.textContent="Gerando resposta...";
+  try{const d=await api("/api/ai/generate",{topic:category.value,prompt:message});if(!box.isConnected)return;const item=add("studio-assistant",d.text);item.append(button("Copiar texto",async()=>{await navigator.clipboard.writeText(d.text);toast("Texto copiado.",true);}));chat.scrollTop=chat.scrollHeight;status.textContent="Resposta pronta para revisão.";}
+  catch(e){status.textContent=e.message;prompt.value=message;}finally{busy=false;if(box.isConnected){await refresh();prompt.focus();}}
+ });
+ send.disabled=true;prompt.disabled=true;prompt.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click();}});
+ box.append(tutorial,field("Categoria",category),examples,quota,chat,status,field("Sua mensagem",prompt),send);main.append(box);refresh().then(()=>{if(available)status.textContent="Como posso ajudar sua loja?";});
 }

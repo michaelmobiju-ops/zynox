@@ -1,3 +1,4 @@
+import {commercialApi} from "./commercial-ai.js";
 import {studioApply} from "./studio-apply.js";
 import {studioApi,cleanStudioUsage} from "./studio.js";
 import {staffApi} from "./staff.js";
@@ -597,12 +598,7 @@ export default {
         }
         return json({error:"Método não permitido."},405);
       }
-      if(path==="/api/ai/status"){
-        if(request.method!=="GET")return json({error:"Método não permitido."},405);
-        const user=await getSession(request,env);
-        if(!user)return json({error:"Autenticação necessária."},401);
-        return json({available:false,message:"A integração de inteligência artificial ainda não foi habilitada."});
-      }
+      if(path.startsWith("/api/ai/"))return commercialApi(request,env);
 
       // STATUS DO SERVIDOR
 
@@ -644,7 +640,7 @@ export default {
             adminLogin: true,
             control: true,
             wallet: false,
-            artificialIntelligence: false
+            artificialIntelligence: !!env.AI
           }
         });
       }
