@@ -82,7 +82,7 @@ export async function migrationApi(request,env,store,body,storeChannels){
  }
  if(body.action==="preview"||errors.length)return json({valid:!errors.length,preview,errors,imported:false});
  if(!statements.length)return fail("Nenhum item para importar.");
- const results=await db.batch(statements);
+ let results;try{results=await db.batch(statements);}catch(e){if(String(e).includes("plan_product_quota"))return fail("Limite de produtos do plano atingido. Importação cancelada.",409);throw e;}
  const changed=results.reduce((n,r)=>n+(r.meta?.changes||0),0);
  return json({valid:true,imported:true,changed,expected:statements.length,partial:changed!==statements.length});
 }

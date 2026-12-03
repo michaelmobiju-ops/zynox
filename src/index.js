@@ -1,3 +1,4 @@
+import {publicPlans} from "./plans.js";
 import {inviteInteraction,syncInviteRoles} from "./invites.js";
 import {giveawayInteraction,runGiveaways} from "./giveaways.js";
 import {runBackups} from "./backup.js";
@@ -508,7 +509,7 @@ export default {
         const roles = new Set([guild,...member.roles]);
         const permissions = detail.roles.reduce((p,role)=>roles.has(role.id)?p|BigInt(role.permissions):p,0n);
         if (detail.owner_id !== user.discord_id && !(permissions & 40n)) return json({error:"Sem permissão para gerenciar servidor."},403);
-        await env.DB.prepare("INSERT INTO stores (id,owner_id,name,guild_id) VALUES (?,?,?,?) ON CONFLICT(guild_id) DO NOTHING").bind(crypto.randomUUID(),user.id,name,guild).run();
+        try{await env.DB.prepare("INSERT INTO stores (id,owner_id,name,guild_id) VALUES (?,?,?,?) ON CONFLICT(guild_id) DO NOTHING").bind(crypto.randomUUID(),user.id,name,guild).run();}catch(e){if(String(e).includes("plan_store_quota"))return json({error:"Limite de lojas do plano atingido."},409);throw e;}
         const store = await env.DB.prepare("SELECT id,name,owner_id FROM stores WHERE guild_id=?").bind(guild).first();
         if (!store || store.owner_id !== user.id) return json({error:"Servidor já vinculado a outra loja."},409);
         return json({success:true,store:{id:store.id,name:store.name}});
@@ -615,6 +616,7 @@ export default {
 
       // STATUS DO SERVIDOR
 
+      if(path==="/api/plans")return publicPlans(request,env);
       if (path === "/api/status") {
         await env.DB.prepare(
           "SELECT 1"

@@ -1,3 +1,4 @@
+import {managementAllowed} from "./plans.js";
 import {invitesApi} from "./invites.js";
 import {giveawayApi} from "./giveaways.js";
 import {migrationApi} from "./migration.js";
@@ -30,6 +31,7 @@ export async function commerce(request,env,storeChannels){
  let body={};if(request.method==="POST"){try{body=await request.json()}catch{return fail("Dados inválidos.");}}
  const store=await env.DB.prepare("SELECT * FROM stores WHERE id=? AND owner_id=?").bind(String(body.store_id||url.searchParams.get("store")||""),user.id).first();
  if(!store)return fail("Loja não encontrada.",404);
+ if(!await managementAllowed(env,user,path))return fail("Gerenciamento deste módulo indisponível no seu plano.",403);
  const call=(p,opts={})=>fetch("https://discord.com/api/v10"+p,{...opts,headers:{Authorization:"Bot "+env.DISCORD_BOT_TOKEN,"Content-Type":"application/json"},signal:AbortSignal.timeout(8000)});
  const list=async(sql,...args)=>(await env.DB.prepare(sql).bind(...args).all()).results;
  if(path==="/api/commerce/analytics"||path==="/api/commerce/analytics/export")return analyticsApi(request,env,store);
@@ -131,7 +133,7 @@ export async function commerce(request,env,storeChannels){
     statements.push(env.DB.prepare("INSERT INTO stock(id,variant_id,key_encrypted,key_fingerprint) VALUES(?,?,?,?) ON CONFLICT(variant_id,key_fingerprint) DO NOTHING").bind(crypto.randomUUID(),v.id,hex(iv)+":"+hex(encrypted),fingerprint));
    }
   }
-  await env.DB.batch(statements);
+  try{await env.DB.batch(statements);}catch(e){if(String(e).includes("plan_product_quota"))return fail("Limite de produtos do plano atingido.",409);throw e;}
   return json({success:true,id},existing?200:201);
  }
  if(path==="/api/commerce/products/delete"&&request.method==="POST"){

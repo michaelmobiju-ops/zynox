@@ -1,3 +1,4 @@
+import {plansControl} from "./plans.js";
 import {marketplaceControl} from "./marketplace.js";
 import {studioLimitsApi} from "./studio-limits.js";
 import { getSession } from "./auth.js";
@@ -56,6 +57,7 @@ export async function handleControl(request, env) {
   }
 
   if(path==="/api/control/marketplace")return marketplaceControl(request,env,user,body);
+  if(path==="/api/control/plans")return plansControl(request,env,user,body);
   if(path==="/api/control/studio-limits")return studioLimitsApi(request,env,user,body);
 
   // ESTATÍSTICAS
