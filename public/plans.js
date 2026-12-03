@@ -101,7 +101,7 @@ function selectDuration(index) {
   alert(
     "Plano: " + plan.name +
     "\nDuração: " + durations[index] +
-    "\nValor provisório: " +
+    "\nValor informado: " +
     formatPrice(plan.prices[index]) +
     "\n\nPagamentos ainda indisponíveis."
   );
@@ -294,6 +294,7 @@ async function initialize() {
     element("username").textContent =
       data.user.username;
 
+    const catalog=await fetch("/api/plans",{cache:"no-store"});if(!catalog.ok)throw Error("Catálogo indisponível");const dataPlans=await catalog.json();for(const p of dataPlans.plans){plans[p.plan]={name:p.name,prices:p.prices_cents.map(v=>v/100)};planBenefits[p.plan]=[p.description,...p.benefits];const b=document.querySelector('[data-plan="'+p.plan+'"]');if(b){b.textContent="Selecionar "+p.name;const card=b.parentElement;const heading=card.querySelector("h2"),ul=card.querySelector("ul");if(heading)heading.textContent=p.name;if(ul){ul.replaceChildren();for(const text of p.benefits){const li=document.createElement("li");li.textContent=text;ul.append(li);}}}}
     setupEvents();
 
     element("loading").hidden = true;
@@ -332,4 +333,4 @@ document.addEventListener(
 );
 
 const planBenefits={"starter":["Para começar a vender e entregar produtos digitais.","Bot de vendas","Produtos e estoque digital","Entrega após confirmação do pagamento","Painel de gerenciamento"],"pro":["Para lojas que querem ampliar a gestão.","Tudo do Starter","Cupons e ofertas","Automações avançadas planejadas","Relatórios e integrações adicionais planejados"],"premium":["Para operações que desejam acesso aos recursos superiores.","Tudo do Pro","ZYNOX AI conforme disponibilidade","Relatórios e integrações avançados planejados","Suporte prioritário planejado"]};
-function renderPlanBenefits(key){const host=document.getElementById("selected-benefits");if(!host||!planBenefits[key])return;const [intro,...benefits]=planBenefits[key];const p=document.createElement("p");p.textContent=intro;const ul=document.createElement("ul");ul.className="neon-plan-benefits";for(const benefit of benefits){const li=document.createElement("li");li.textContent=benefit;ul.append(li);}const note=document.createElement("small");note.className="neon-plan-note";note.textContent="Benefícios previstos; disponibilidade e exclusividade sujeitas à implementação.";host.replaceChildren(p,ul,note);}
+function renderPlanBenefits(key){const host=document.getElementById("selected-benefits");if(!host||!planBenefits[key])return;const [intro,...benefits]=planBenefits[key];const p=document.createElement("p");p.textContent=intro;const ul=document.createElement("ul");ul.className="neon-plan-benefits";for(const benefit of benefits){const li=document.createElement("li");li.textContent=benefit;ul.append(li);}const note=document.createElement("small");note.className="neon-plan-note";note.textContent="Consulte a disponibilidade dos recursos. Pagamento de assinatura indisponível.";host.replaceChildren(p,ul,note);}

@@ -293,12 +293,9 @@ function renderAccount(refresh=false){
   element("main-content").append(box);
 }
 
-function renderPlans(){
- const box=panel("Atualizar plano","Escolha o plano e o período.");
- const tiers=[["starter","Starter",["Produtos e estoque","Vendas e relatórios","Pix manual"]],["pro","Pro",["Tudo do Starter","Cupons e ofertas","Ferramentas de gestão"]],["premium","Premium",["Tudo do Pro","Recursos premium conforme disponibilidade"]]];
- const grid=node("div",undefined,"zynox-plan-grid");
- for(const [id,title,benefits] of tiers){const card=node("div",undefined,"zynox-plan-choice");card.append(node("h3",title));for(const benefit of benefits)card.append(node("p","✓ "+benefit));card.append(button("Ver períodos e valores",()=>location.href="/plan-detail.html?plan="+id));grid.append(card);}
- box.append(grid,node("p","Preços provisórios; pagamentos de assinatura indisponíveis."));element("main-content").append(box);
+async function renderPlans(){
+ const main=element("main-content"),box=panel("Atualizar plano","Escolha o plano e o período.");main.append(box);
+ try{const d=await api("/api/plans");if(!box.isConnected)return;const grid=node("div",undefined,"zynox-plan-grid");for(const p of d.plans){const card=node("div",undefined,"zynox-plan-choice");card.append(node("h3",p.name),node("p",p.description));for(const benefit of p.benefits)card.append(node("p","✓ "+benefit));card.append(button("Ver períodos e valores",()=>location.href="/plan-detail.html?plan="+encodeURIComponent(p.plan)));grid.append(card);}box.append(grid,node("p","Pagamentos de assinatura indisponíveis. Ativação por licença."));}catch(e){box.append(node("p",e.message));}
 }
 
 // ESTATÍSTICAS ADMINISTRATIVAS
@@ -779,7 +776,8 @@ async function renderControl(tab = "stats") {
     tabs.push(
       ["admins", "Administradores"],
       ["logs", "Histórico"],
-      ["studio-limits", "Limites do Studio"]
+      ["studio-limits", "Limites do Studio"],
+      ["plans-catalog","ZYNOX Plans"]
     );
   }
 
@@ -821,6 +819,7 @@ async function renderControl(tab = "stats") {
     }
 
     if (tab === "marketplace") await controlMarketplace(content);
+    if (tab === "plans-catalog" && isOwner()) await controlPlanCatalog(content);
     if (tab === "studio-limits" && isOwner()) await controlStudioLimits(content);
 
     if (tab === "logs") {
@@ -2138,4 +2137,17 @@ function renderInvites(main){
  if(r.status==="pending")c.append(button("Aprovar indicação",async()=>{if(!await confirmInApp("Você verificou que esta pessoa realmente foi indicada por esse membro? O bot verifica permanência e membros, mas não identifica qual link Discord foi utilizado."))return;await post({action:"approve",invitee_id:r.invitee_id,confirm:"VERIFICADO"});await load();}),button("Rejeitar",async()=>{if(await confirmInApp("Rejeitar definitivamente esta indicação?")){await post({action:"reject",invitee_id:r.invitee_id});await load();}},true));history.append(c);}
  if(!d.referrals.length)history.append(node("p","Nenhuma indicação registrada."));}catch(e){status.textContent=e.message;}}
  box.append(node("p","Use /indicar para gerar o código, /convite codigo para registrar a indicação e /indicacoes para consultar o ranking. A indicação exige revisão do vendedor e 24 horas de permanência do indicado."),field("Ativar indicações",enabled),field("Meta para receber cargo",goal),field("Pontos por indicação aprovada (com Rewards ativo)",points),field("Cargo VIP opcional sem permissões administrativas",role),save,button("Registrar comandos Discord",async()=>{if(await confirmInApp("Registrar os três comandos de indicação neste servidor?")){await post({action:"commands"});toast("Comandos registrados.",true);}}),status,node("h3","Ranking de indicações"),ranking,node("h3","Histórico e aprovação"),history,node("p","Uma indicação por conta, sem autoindicação. Não há rastreamento automático dos links de convite do Discord; o cargo concedido não é revogado automaticamente."));main.append(box);load();
+}
+
+async function controlPlanCatalog(container){
+ const d=await api("/api/control/plans"),box=panel("ZYNOX Plans","Configure os três planos existentes, mantendo identificadores e assinaturas atuais.");
+ const durations=["7 dias","15 dias","30 dias","90 dias","1 ano","Vitalício"],labels={analytics:"Analytics",marketing:"Marketing",flow:"Flow",marketplace:"Marketplace",api:"API",backup:"Backup",migration:"Migration",branding:"White Label",giveaways:"Giveaways",invites:"Invites"};
+ for(const p of d.plans){
+ const card=node("article",undefined,"control-item"),name=input("Nome"),desc=node("textarea",undefined,"control-input"),benefits=node("textarea",undefined,"control-input"),stores=input("Sem limite","number"),products=input("Sem limite","number");
+ name.value=p.name;name.maxLength=40;desc.value=p.description;desc.maxLength=300;benefits.value=p.benefits.join("\n");benefits.rows=5;stores.value=p.store_limit??"";products.value=p.product_limit??"";stores.min=products.min="1";stores.max="10000";products.max="100000";
+ const prices=p.prices_cents.map((v,i)=>{const f=input("Preço em reais","number");f.value=(v/100).toFixed(2);f.min="0";f.max="1000000";f.step="0.01";return {field:field(durations[i]+" (R$)",f),input:f};});
+ const modules=d.modules.map(k=>{const c=node("input");c.type="checkbox";c.checked=p.management_modules[k]!==false;return {key:k,input:c,field:field(labels[k]||k,c)};});
+ card.append(node("h3",p.plan.toUpperCase()),field("Nome comercial",name),field("Descrição",desc),field("Benefícios (um por linha)",benefits),...prices.map(x=>x.field),field("Máximo de lojas (vazio = ilimitado)",stores),field("Produtos por loja (vazio = ilimitado)",products),node("h3","Acesso ao gerenciamento"),...modules.map(x=>x.field),button("Salvar plano",async()=>{if(prices.some(x=>!x.input.value||!x.input.checkValidity())||!stores.checkValidity()||!products.checkValidity())throw Error("Confira preços e limites.");if(!await confirmInApp("Salvar alterações para este plano? Os limites afetam novas criações; assinaturas e registros existentes não serão removidos."))return;await api("/api/control/plans",{plan:p.plan,name:name.value,description:desc.value,benefits:benefits.value.split("\n").map(x=>x.trim()).filter(Boolean),prices_cents:prices.map(x=>Math.round(Number(x.input.value)*100)),store_limit:stores.value===""?null:Number(stores.value),product_limit:products.value===""?null:Number(products.value),management_modules:Object.fromEntries(modules.map(x=>[x.key,x.input.checked]))});toast("Plano atualizado.",true);await renderControl("plans-catalog");}));box.append(card);
+ }
+ box.append(node("p","Os preços são informativos; não existe cobrança automática. As permissões afetam as rotas de gerenciamento da loja, sem desligar automações ou entregas existentes. Limites do Studio permanecem na aba própria; Premium mantém imagens e ideias ilimitadas."),button("Limites do Studio",()=>renderControl("studio-limits")));container.append(box);
 }
