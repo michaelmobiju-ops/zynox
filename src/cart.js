@@ -1,3 +1,4 @@
+import {shieldCheck,shieldEvent} from "./shield.js";
 export async function cart(interaction,env){
  const reply=(content,components=[])=>({type:4,data:{content,components,flags:64,allowed_mentions:{parse:[]}}});
  const custom=interaction.data?.custom_id||"";
@@ -8,6 +9,9 @@ export async function cart(interaction,env){
  const productId=variantRef?.product_id||ref;
  const p=await env.DB.prepare("SELECT p.*,s.guild_id FROM products p JOIN stores s ON s.id=p.store_id WHERE p.id=? AND p.status='active'").bind(productId).first();
  if(!p||p.guild_id!==interaction.guild_id||p.channel_id!==interaction.channel_id||(action==="buy:"&&p.message_id!==interaction.message?.id))return reply("Produto indisponível.");
+ const actor=interaction.member?.user?.id||interaction.user?.id;
+ const denied=await shieldCheck(env.DB,p.store_id,actor,action==="checkout:"||action==="coupon-submit:");
+ if(denied)return reply(denied==="attempt_limit"?"Muitas tentativas. Tente novamente em alguns minutos.":"Compra indisponível para esta conta. Entre em contato com o suporte.");
  await env.DB.batch([
   env.DB.prepare("UPDATE orders SET status='expired' WHERE store_id=? AND status='pending' AND NOT EXISTS(SELECT 1 FROM payments WHERE order_id=orders.id) AND NOT EXISTS(SELECT 1 FROM manual_pix_orders WHERE order_id=orders.id AND status IN ('pending','confirmed')) AND datetime(created_at,'+10 minutes')<=datetime('now')").bind(p.store_id),
   env.DB.prepare("UPDATE stock SET status='available',reserved_until=NULL WHERE status='reserved' AND reserved_until<=datetime('now') AND variant_id IN (SELECT id FROM variants WHERE product_id=?) AND NOT EXISTS(SELECT 1 FROM order_stock os JOIN orders o ON o.id=os.order_id WHERE os.stock_id=stock.id AND o.status IN ('pending','paid','delivering'))").bind(productId)
@@ -42,7 +46,7 @@ export async function cart(interaction,env){
    db.prepare("INSERT OR IGNORE INTO order_stock(order_id,stock_id) SELECT o.id,s.id FROM orders o JOIN stock s ON s.variant_id=o.variant_id WHERE o.id=? AND o.status='pending' AND s.status='available' AND NOT EXISTS(SELECT 1 FROM order_stock WHERE order_id=o.id) ORDER BY s.created_at,s.id LIMIT 1").bind(orderId),
    db.prepare("UPDATE stock SET status='reserved',reserved_until=datetime('now','+10 minutes') WHERE id IN (SELECT os.stock_id FROM order_stock os JOIN orders o ON o.id=os.order_id JOIN variants v ON v.id=o.variant_id WHERE o.id=? AND o.status='pending' AND v.infinite_stock=0) AND status='available'").bind(orderId),
    ...(coupon?[db.prepare("INSERT INTO coupon_redemptions(order_id,coupon_id,original_cents,discount_cents) SELECT o.id,?,?,? FROM orders o WHERE o.id=? AND o.status='pending' AND EXISTS(SELECT 1 FROM order_stock WHERE order_id=o.id) AND NOT EXISTS(SELECT 1 FROM coupon_redemptions WHERE order_id=o.id)").bind(coupon.id,v.price_cents,discount,orderId)]:[])
-  ]);}catch(error){if(isCoupon){console.warn("coupon_checkout_failed",{order_id:orderId});return reply("Cupom indisponível ou sistema de descontos ainda não atualizado. Nenhum Pix foi gerado.");}throw error;}
+  ]);}catch(error){if(/shield_blocked|shield_pending_limit/.test(String(error?.message))){await shieldEvent(db,p.store_id,discordId,String(error.message).includes("shield_blocked")?"blacklist":"pending_limit");return reply("Não foi possível criar uma nova reserva. Confira seus pedidos pendentes ou fale com o suporte.");}if(isCoupon){console.warn("coupon_checkout_failed",{order_id:orderId});return reply("Cupom indisponível ou sistema de descontos ainda não atualizado. Nenhum Pix foi gerado.");}throw error;}
   const order=await db.prepare("SELECT o.id,o.total_cents FROM orders o JOIN order_stock os ON os.order_id=o.id JOIN variants v ON v.id=o.variant_id JOIN stock st ON st.id=os.stock_id AND ((v.infinite_stock=0 AND st.status='reserved' AND st.reserved_until>datetime('now')) OR (v.infinite_stock=1 AND st.status='available')) WHERE o.id=? AND o.customer_id=? AND o.status='pending'").bind(orderId,customer.id).first();
   if(!order)return reply("Estoque indisponível ou pedido expirado.");
   if(isCoupon){const applied=await db.prepare("SELECT coupon_id FROM coupon_redemptions WHERE order_id=?").bind(orderId).first();if(applied?.coupon_id!==coupon.id)return reply("Cupom não aplicado. Nenhum Pix foi gerado.");}

@@ -1,3 +1,4 @@
+import {cleanShield} from "./shield.js";
 import {runFlows} from "./flow.js";
 import {commercialApi} from "./commercial-ai.js";
 import {studioApply} from "./studio-apply.js";
@@ -139,7 +140,7 @@ async function storeChannels(request,env) {
 }
 
 export default {
-  async scheduled(controller,env,ctx){ctx.waitUntil(recordHealth(env));ctx.waitUntil(recoverPaidOrders(env));ctx.waitUntil(releaseExpiredCoupons(env));ctx.waitUntil(accrueRewards(env).then(()=>syncVipRoles(env)));ctx.waitUntil(deliverRewards(env));ctx.waitUntil(maintainLicenseSecurity(env));ctx.waitUntil(cleanStudioUsage(env));ctx.waitUntil(runFlows(env));},
+  async scheduled(controller,env,ctx){ctx.waitUntil(recordHealth(env));ctx.waitUntil(recoverPaidOrders(env));ctx.waitUntil(releaseExpiredCoupons(env));ctx.waitUntil(accrueRewards(env).then(()=>syncVipRoles(env)));ctx.waitUntil(deliverRewards(env));ctx.waitUntil(maintainLicenseSecurity(env));ctx.waitUntil(cleanStudioUsage(env));ctx.waitUntil(runFlows(env));ctx.waitUntil(cleanShield(env));},
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
