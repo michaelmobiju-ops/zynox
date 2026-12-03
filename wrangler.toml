@@ -43,3 +43,10 @@ crons = ["*/5 * * * *"]
 
 [ai]
 binding = "AI"
+
+[[ratelimits]]
+name = "PUBLIC_API_LIMITER"
+namespace_id = "1003"
+[ratelimits.simple]
+limit = 120
+period = 60

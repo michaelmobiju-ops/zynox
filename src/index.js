@@ -1,3 +1,4 @@
+import {publicApi,runApiWebhooks} from "./public-api.js";
 import {marketplacePublic} from "./marketplace.js";
 import {runMarketing} from "./marketing.js";
 import {cleanShield} from "./shield.js";
@@ -142,7 +143,7 @@ async function storeChannels(request,env) {
 }
 
 export default {
-  async scheduled(controller,env,ctx){ctx.waitUntil(recordHealth(env));ctx.waitUntil(recoverPaidOrders(env));ctx.waitUntil(releaseExpiredCoupons(env));ctx.waitUntil(accrueRewards(env).then(()=>syncVipRoles(env)));ctx.waitUntil(deliverRewards(env));ctx.waitUntil(maintainLicenseSecurity(env));ctx.waitUntil(cleanStudioUsage(env));ctx.waitUntil(runFlows(env));ctx.waitUntil(cleanShield(env));ctx.waitUntil(runMarketing(env));},
+  async scheduled(controller,env,ctx){ctx.waitUntil(recordHealth(env));ctx.waitUntil(recoverPaidOrders(env));ctx.waitUntil(releaseExpiredCoupons(env));ctx.waitUntil(accrueRewards(env).then(()=>syncVipRoles(env)));ctx.waitUntil(deliverRewards(env));ctx.waitUntil(maintainLicenseSecurity(env));ctx.waitUntil(cleanStudioUsage(env));ctx.waitUntil(runFlows(env));ctx.waitUntil(cleanShield(env));ctx.waitUntil(runMarketing(env));ctx.waitUntil(runApiWebhooks(env));},
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -560,6 +561,7 @@ export default {
       if (path.startsWith("/api/custom-bot/")) return customBots(request,env);
       if (path === "/api/store/channels") return storeChannels(request,env);
       if(path==="/api/v1/licenses/validate")return validateProductLicense(request,env);
+      if(path.startsWith("/api/v1/"))return publicApi(request,env);
       if(path==="/api/studio/apply")return studioApply(request,env);
       if(path.startsWith("/api/studio/"))return studioApi(request,env);
       if(path.startsWith("/api/staff/"))return staffApi(request,env);
