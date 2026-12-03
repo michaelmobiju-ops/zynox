@@ -50,3 +50,10 @@ namespace_id = "1003"
 [ratelimits.simple]
 limit = 120
 period = 60
+
+[[ratelimits]]
+name = "AI_DIAGNOSTICS_LIMITER"
+namespace_id = "1004"
+[ratelimits.simple]
+limit = 1
+period = 60

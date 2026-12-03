@@ -1,0 +1,3 @@
+import test from "node:test";import assert from "node:assert/strict";import {testAI,aiControl} from "../src/ai-control.js";
+test("diagnostic checks provider output",async()=>{const r=await testAI({run:async()=>({response:"safe"})},"moderation");assert.equal(r.ok,true);const bad=await testAI({run:async()=>({response:"unknown"})},"moderation");assert.equal(bad.ok,false);});
+test("diagnostic requires owner and limiter",async()=>{const request=new Request("https://example.com/api/control/ai",{method:"POST"});assert.equal((await aiControl(request,{}, {role:"admin"},{mode:"text"})).status,403);assert.equal((await aiControl(request,{AI:{run(){}}},{role:"owner"},{mode:"text"})).status,503);});

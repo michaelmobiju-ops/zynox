@@ -777,6 +777,7 @@ async function renderControl(tab = "stats") {
       ["admins", "Administradores"],
       ["logs", "Histórico"],
       ["studio-limits", "Limites do Studio"],
+      ["ai-connection","Conexão IA"],
       ["plans-catalog","ZYNOX Plans"]
     );
   }
@@ -819,6 +820,7 @@ async function renderControl(tab = "stats") {
     }
 
     if (tab === "marketplace") await controlMarketplace(content);
+    if(tab==="ai-connection"&&isOwner())await controlAIConnection(content);
     if (tab === "plans-catalog" && isOwner()) await controlPlanCatalog(content);
     if (tab === "studio-limits" && isOwner()) await controlStudioLimits(content);
 
@@ -2150,4 +2152,12 @@ async function controlPlanCatalog(container){
  card.append(node("h3",p.plan.toUpperCase()),field("Nome comercial",name),field("Descrição",desc),field("Benefícios (um por linha)",benefits),...prices.map(x=>x.field),field("Máximo de lojas (vazio = ilimitado)",stores),field("Produtos por loja (vazio = ilimitado)",products),node("h3","Acesso ao gerenciamento"),...modules.map(x=>x.field),button("Salvar plano",async()=>{if(prices.some(x=>!x.input.value||!x.input.checkValidity())||!stores.checkValidity()||!products.checkValidity())throw Error("Confira preços e limites.");if(!await confirmInApp("Salvar alterações para este plano? Os limites afetam novas criações; assinaturas e registros existentes não serão removidos."))return;await api("/api/control/plans",{plan:p.plan,name:name.value,description:desc.value,benefits:benefits.value.split("\n").map(x=>x.trim()).filter(Boolean),prices_cents:prices.map(x=>Math.round(Number(x.input.value)*100)),store_limit:stores.value===""?null:Number(stores.value),product_limit:products.value===""?null:Number(products.value),management_modules:Object.fromEntries(modules.map(x=>[x.key,x.input.checked]))});toast("Plano atualizado.",true);await renderControl("plans-catalog");}));box.append(card);
  }
  box.append(node("p","Os preços são informativos; não existe cobrança automática. As permissões afetam as rotas de gerenciamento da loja, sem desligar automações ou entregas existentes. Limites do Studio permanecem na aba própria; Premium mantém imagens e ideias ilimitadas."),button("Limites do Studio",()=>renderControl("studio-limits")));container.append(box);
+}
+
+async function controlAIConnection(container){
+ const d=await api("/api/control/ai"),box=panel("Conexão das IAs","Diagnóstico exclusivo do DONO. Os testes executam chamadas reais ao provedor e podem consumir cota ou gerar cobrança.");
+ box.append(node("p","Workers AI: "+(d.binding?"Binding conectado (modelos ainda não testados)":"Não configurado")),node("p","R2 de imagens: "+(d.media?"Conectado":"Não configurado")),node("p","Limitador de diagnóstico: "+(d.diagnostics?"Configurado":"Indisponível")));
+ const labels={moderation:"Moderação de conteúdo",text:"Texto comercial e ideias",image:"Geração de imagens"};
+ for(const [mode,model] of Object.entries(d.models)){const c=node("article",undefined,"control-item"),status=node("p","Não testado nesta sessão."),run=button("Testar modelo",async()=>{if(!await confirmInApp("Executar teste real? A chamada consome recursos do Workers AI."))return;status.textContent="Testando...";try{const r=await api("/api/control/ai",{mode});status.textContent=(r.ok?"Teste aprovado":"Falha: "+r.error)+" · "+r.duration_ms+" ms";}catch(e){status.textContent=e.message;}});run.disabled=!d.binding||!d.diagnostics;c.append(node("h3",labels[mode]),node("p",model),status,run);box.append(c);}
+ box.append(node("p","Execute um teste por minuto. O diagnóstico não envia dados de clientes e não publica conteúdo."),button("Limites do Studio",()=>renderControl("studio-limits")));container.append(box);
 }

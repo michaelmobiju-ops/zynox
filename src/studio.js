@@ -51,6 +51,6 @@ export async function studioApi(request,env){
  const day=new Date().toISOString().slice(0,10);
  try{await env.DB.prepare("INSERT INTO studio_usage(id,user_id,day,mode) VALUES(?,?,?,?)").bind(crypto.randomUUID(),user.id,day,input.mode).run();}
  catch(e){if(String(e).includes("studio_access_denied"))return fail("Acesso ao Studio indisponível.",403);if(String(e).includes("studio_daily_limit"))return fail("Limite diário do Studio atingido. Tente novamente após a renovação diária.",429);throw e;}
- try{if(!await moderateStudio(env.AI,input.prompt))return fail("Pedido não permitido pelas regras de conteúdo do Studio.",422);return await runStudioModel(env.AI,input);}catch{return fail("Não foi possível gerar o conteúdo agora. Confira a disponibilidade e os limites da IA.",502);}
+ try{if(!await moderateStudio(env.AI,input.prompt))return fail("Pedido não permitido pelas regras de conteúdo do Studio.",422);const response=await runStudioModel(env.AI,input);if(input.mode==="ideas"){const result=await response.clone().json();if(!await moderateStudio(env.AI,result.text))return fail("A resposta não pôde ser disponibilizada.",422);}return response;}catch{return fail("Não foi possível gerar o conteúdo agora. Confira a disponibilidade e os limites da IA.",502);}
 }
 export async function cleanStudioUsage(env){await env.DB.prepare("DELETE FROM studio_usage WHERE id IN(SELECT id FROM studio_usage WHERE day<date('now','-30 days') LIMIT 500)").run();}
