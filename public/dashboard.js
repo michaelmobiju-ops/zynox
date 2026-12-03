@@ -900,6 +900,7 @@ function navigate(page) {
   ZYNOX.currentPage = page;
   try{sessionStorage.setItem("zynox:last-page",page);}catch{}
   document.body.classList.toggle("server-selection-mode",page==="servers");
+  document.body.classList.toggle("zynox-chat-mode",page==="ai");
   closeMenu();
 
   document.querySelectorAll("[data-page]").forEach(item => {
@@ -1787,24 +1788,28 @@ function renderStaff(main){
 }
 
 function renderStudio(main){
- const box=panel("ZYNOX AI","Converse, peça ideias, tire dúvidas e crie imagens em um único chat.");
+ const box=node("section",undefined,"zynox-chat-app");box.dataset.module="ai";
  const tutorial=node("section",undefined,"studio-tutorial");
  tutorial.append(node("h3","Como funciona"));
  const steps=node("ol");for(const step of ["Escreva normalmente no chat. A IA considera as últimas mensagens desta conversa.","Para criar imagens, toque em Gerar imagem e escolha o formato, ou peça explicitamente para criar um logo, banner ou imagem.","Os pedidos de imagem retornam apenas a arte. Textos e ideias retornam texto.","As conversas e imagens são salvas automaticamente neste navegador, separadas por conta. Não sincronizam entre aparelhos. Não envie senhas, tokens, keys ou dados pessoais; as mensagens são processadas pela Cloudflare Workers AI."])steps.append(node("li",step));tutorial.append(steps);
  const examples=node("div",undefined,"studio-actions"),tabs=node("div",undefined,"studio-actions");
  const chat=node("div",undefined,"studio-chat");chat.setAttribute("aria-label","Conversa criativa");chat.setAttribute("role","log");
- const prompt=node("textarea",undefined,"control-input studio-prompt");prompt.rows=3;prompt.maxLength=2000;
+ const prompt=node("textarea",undefined,"control-input studio-prompt");prompt.rows=1;prompt.maxLength=2000;prompt.setAttribute("aria-label","Enviar uma mensagem");
  const status=node("p","Verificando disponibilidade...", "studio-status");status.setAttribute("role","status");
  const format=node("select",undefined,"control-input");for(const [value,label] of [["avatar","Avatar / Logo — quadrado"],["banner","Banner — horizontal 5:2"],["portrait","Poster — vertical 9:16"],["square","Post — quadrado"],["image","Imagem livre"]])format.append(new Option(label,value));
  const formatField=field("Formato da imagem",format);
  let mode="ideas",available=false,busy=false,checking=false,loadingHistory=true,thread=crypto.randomUUID(),title="",saveFailed=false;const history=[];
  const imageRequest=s=>/^(?:por favor[, ]+)?(?:crie|gere|faça|desenhe|produza|quero criar|quero gerar|quero)\s+(?:(?:um|uma|o|a)\s+)?(?:imagem|banner|logo(?:tipo)?|arte|avatar|foto de perfil|pôster|poster)\b/i.test(s.trim());
- function syncComposer(){prompt.disabled=busy||loadingHistory;send.disabled=busy||checking||loadingHistory;send.textContent=busy?"Gerando...":"Enviar";}
+ function syncComposer(){prompt.disabled=busy||loadingHistory;send.disabled=busy||checking||loadingHistory;send.textContent=busy?"…":"↑";send.setAttribute("aria-label",busy?"Gerando resposta":"Enviar mensagem");}
  const quota=node("p","","studio-status"),gallery=node("section",undefined,"studio-gallery"),account=ZYNOX.user?.id;
  const objects=new Set(),chatObjects=new Set();
  const historySelect=node("select",undefined,"control-input"),historyStatus=node("p","Carregando histórico...","studio-status");historySelect.setAttribute("aria-label","Histórico de conversas");
  const storage=window.ZynoxChatHistory;
- const observer=new MutationObserver(()=>{if(!box.isConnected){for(const u of objects)URL.revokeObjectURL(u);observer.disconnect();}});observer.observe(main,{childList:true,subtree:true});
+ const viewport=window.visualViewport;
+ function fitViewport(){if(!box.isConnected)return;const height=viewport?.height||window.innerHeight;document.body.style.setProperty("--zynox-chat-height",Math.round(height)+"px");document.body.classList.toggle("zynox-chat-keyboard",!!viewport&&window.innerHeight-height>140&&document.activeElement===prompt);}
+ function resizePrompt(){prompt.style.height="auto";prompt.style.height=Math.min(120,Math.max(40,prompt.scrollHeight))+"px";}
+ const observer=new MutationObserver(()=>{if(!box.isConnected){for(const u of objects)URL.revokeObjectURL(u);viewport?.removeEventListener("resize",fitViewport);viewport?.removeEventListener("scroll",fitViewport);window.removeEventListener("resize",fitViewport);document.body.style.removeProperty("--zynox-chat-height");document.body.classList.remove("zynox-chat-keyboard");observer.disconnect();}});observer.observe(main,{childList:true,subtree:true});
+ viewport?.addEventListener("resize",fitViewport);viewport?.addEventListener("scroll",fitViewport);window.addEventListener("resize",fitViewport);prompt.addEventListener("focus",fitViewport);prompt.addEventListener("blur",()=>{document.body.classList.remove("zynox-chat-keyboard");});prompt.addEventListener("input",resizePrompt);
  function objectUrl(blob){const url=URL.createObjectURL(blob);objects.add(url);return url;}
  async function updateQuota(){checking=true;syncComposer();try{const d=await api("/api/chat/status");if(!box.isConnected)return;available=d.available;const fmt=n=>n===null?"Ilimitado":String(n);quota.textContent="Limite do plano: "+fmt(d.limits.images)+" imagens / "+fmt(d.limits.ideas)+" ideias. Disponível hoje: "+fmt(d.remaining.images)+" / "+fmt(d.remaining.ideas)+(d.global_cap_enabled?" · teto global ativo":"")+" (renovação 00:00 UTC).";if(!available)status.textContent="Workers AI indisponível. Confira AI e CHAT_RATE_LIMITER na Cloudflare.";return available;}catch(e){available=false;quota.textContent="Não foi possível consultar as cotas.";status.textContent=e.message;return false;}finally{checking=false;syncComposer();}}
  async function showGallery(){try{const rows=await window.ZynoxStudioGallery.list(account);if(!box.isConnected)return;for(const img of gallery.querySelectorAll("img")){URL.revokeObjectURL(img.src);objects.delete(img.src);}gallery.replaceChildren(node("h3","Minhas criações neste aparelho"),node("p","Somente itens guardados por você. Não sincroniza entre aparelhos; evite salvar em dispositivos compartilhados."),button("Limpar histórico",async()=>{if(await confirmInApp("Apagar todas as criações guardadas neste aparelho para sua conta?")){await window.ZynoxStudioGallery.clear(account);await showGallery();}}));for(const r of rows){const item=node("article",undefined,"studio-saved");if(r.blob){const url=objectUrl(r.blob),img=node("img");img.src=url;img.alt="Criação guardada";item.append(img);const a=node("a","Salvar imagem","control-button");a.href=url;a.download="zynox-studio."+ (r.blob.type==="image/png"?"png":"jpg");item.append(a,applyButton(r.blob));}else item.append(node("p",r.text));item.append(node("small",r.prompt),button("Reutilizar descrição",()=>{choose(r.mode);if(r.format)format.value=r.format;prompt.value=r.prompt;prompt.focus();}),button("Excluir",async()=>{await window.ZynoxStudioGallery.remove(account,r.id);await showGallery();},true));gallery.append(item);}}catch(e){gallery.replaceChildren(node("p","Histórico local indisponível."));}}
@@ -1843,13 +1848,13 @@ function renderStudio(main){
  function clearView(){for(const u of chatObjects){URL.revokeObjectURL(u);objects.delete(u);}chatObjects.clear();history.length=0;chat.replaceChildren();}
  async function refreshThreads(){const rows=await storage.list(account);if(!box.isConnected)return rows;historySelect.replaceChildren(new Option("Nova conversa",""),...rows.map(r=>new Option(r.title+" · "+new Date(r.updated).toLocaleDateString("pt-BR"),r.id)));historySelect.value=rows.some(r=>r.id===thread)?thread:"";return rows;}
  async function persist(id,record,conversationTitle){try{await storage.append(account,id,record,conversationTitle);if(box.isConnected){historyStatus.textContent=saveFailed?"Algumas mensagens não puderam ser salvas.":"Histórico salvo automaticamente neste aparelho.";await refreshThreads();}}catch(e){saveFailed=true;if(box.isConnected)historyStatus.textContent="Não foi possível salvar no aparelho: "+(e.message||"armazenamento indisponível");}}
- async function openThread(id){if(busy||loadingHistory)return;loadingHistory=true;syncComposer();try{const rows=id?await storage.messages(account,id):[];if(!box.isConnected)return;clearView();thread=id||crypto.randomUUID();title=rows.find(r=>r.role==="user")?.content||"";for(const r of rows){renderRecord(r);if(!r.blob&&["user","assistant"].includes(r.role))history.push({role:r.role,content:r.content});}if(history.length>8)history.splice(0,history.length-8);prompt.value="";choose("ideas");await refreshThreads();}catch(e){historyStatus.textContent="Histórico indisponível: "+e.message;}finally{loadingHistory=false;syncComposer();}}
+ async function openThread(id){if(busy||loadingHistory)return;loadingHistory=true;syncComposer();try{const rows=id?await storage.messages(account,id):[];if(!box.isConnected)return;clearView();thread=id||crypto.randomUUID();title=rows.find(r=>r.role==="user")?.content||"";for(const r of rows){renderRecord(r);if(!r.blob&&["user","assistant"].includes(r.role))history.push({role:r.role,content:r.content});}if(history.length>8)history.splice(0,history.length-8);prompt.value="";resizePrompt();choose("ideas");await refreshThreads();}catch(e){historyStatus.textContent="Histórico indisponível: "+e.message;}finally{loadingHistory=false;syncComposer();}}
  historySelect.addEventListener("change",()=>{if(busy||loadingHistory){historySelect.value=thread;return;}openThread(historySelect.value);});
  const historyBar=node("div",undefined,"studio-history-bar");
  historyBar.append(field("Histórico de conversas",historySelect),button("Nova conversa",()=>openThread("")),button("Excluir conversa",async()=>{if(busy||loadingHistory||!historySelect.value)return;if(!await confirmInApp("Excluir esta conversa e suas imagens deste aparelho?"))return;await storage.remove(account,thread);await openThread("");},true));
 
  const imageTab=button("Gerar imagem",()=>choose("image")),ideaTab=button("Conversar",()=>choose("ideas"));
- function choose(next){mode=next;imageTab.setAttribute("aria-pressed",String(mode==="image"));ideaTab.setAttribute("aria-pressed",String(mode==="ideas"));formatField.hidden=mode!=="image";prompt.placeholder=mode==="image"?"Ex.: Logo de bot com letra Z, preto e roxo neon, estilo futurista...":"Escreva sua mensagem...";}
+ function choose(next){mode=next;imageTab.setAttribute("aria-pressed",String(mode==="image"));ideaTab.setAttribute("aria-pressed",String(mode==="ideas"));formatField.hidden=mode!=="image";prompt.placeholder=mode==="image"?"Descreva a imagem...":"Enviar uma mensagem";}
  tabs.append(ideaTab,imageTab);examples.append(button("Exemplo de logo",()=>{choose("image");format.value="avatar";prompt.value="Crie um logo minimalista de bot Discord com uma letra Z, roxo neon, preto e brilho discreto.";prompt.focus();}),button("Exemplo de banner",()=>{choose("image");format.value="banner";prompt.value="Crie um banner futurista para uma loja digital, preto e dourado, com iluminação cinematográfica e elementos centralizados.";prompt.focus();}),button("Exemplo de nomes",()=>{choose("ideas");prompt.value="Sugira 10 nomes curtos, modernos e memoráveis para um bot de vendas no Discord.";prompt.focus();}));
  function addMessage(who,value){const item=node("article",undefined,"studio-message "+who);item.append(node("p",value));chat.append(item);chat.scrollTop=chat.scrollHeight;return item;}
  async function formatImage(blob,kind){
@@ -1864,7 +1869,7 @@ function renderStudio(main){
  }
  const send=button("Enviar",async()=>{
   if(busy||checking||loadingHistory)return;const message=prompt.value.trim(),kind=mode==="image"||imageRequest(message)?"image":"ideas",shape=mode==="image"?format.value:/banner/i.test(message)?"banner":"avatar";if(!message){status.textContent="Descreva o que deseja criar.";prompt.focus();return;}if(!available&&!(await updateQuota()))return;
-  busy=true;const started=performance.now(),currentThread=thread,created=Date.now();title=title||message;const currentTitle=title,userRecord={id:crypto.randomUUID(),role:"user",content:message,created};syncComposer();renderRecord(userRecord);prompt.value="";status.textContent=kind==="image"?"Gerando imagem...":"ZYNOX AI está respondendo...";
+  busy=true;const started=performance.now(),currentThread=thread,created=Date.now();title=title||message;const currentTitle=title,userRecord={id:crypto.randomUUID(),role:"user",content:message,created};syncComposer();renderRecord(userRecord);prompt.value="";resizePrompt();status.textContent=kind==="image"?"Gerando imagem...":"ZYNOX AI está respondendo...";
   try{
    await persist(currentThread,userRecord,currentTitle);
    const res=await fetch("/api/chat/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:kind,format:shape,prompt:message,history:history.slice(-6).map(m=>({role:m.role,content:m.content.slice(0,1800)}))})});
@@ -1878,11 +1883,24 @@ function renderStudio(main){
    if(box.isConnected)renderRecord(record);
    await persist(currentThread,record,currentTitle);
    if(!box.isConnected)return;
-   if(kind==="image")choose("ideas");chat.scrollTop=chat.scrollHeight;status.textContent="Resposta concluída em "+((performance.now()-started)/1000).toLocaleString("pt-BR",{maximumFractionDigits:1})+" s.";
-  }catch(e){const errorRecord={id:crypto.randomUUID(),role:"error",content:e.message||"Não foi possível responder.",created:Math.max(Date.now(),created+1)};if(box.isConnected){status.textContent=errorRecord.content;prompt.value=message;renderRecord(errorRecord);}await persist(currentThread,errorRecord,currentTitle);}finally{busy=false;syncComposer();if(box.isConnected)await updateQuota();}
+   if(kind==="image")choose("ideas");tools.open=false;chat.scrollTop=chat.scrollHeight;status.textContent="Resposta concluída em "+((performance.now()-started)/1000).toLocaleString("pt-BR",{maximumFractionDigits:1})+" s.";
+  }catch(e){const errorRecord={id:crypto.randomUUID(),role:"error",content:e.message||"Não foi possível responder.",created:Math.max(Date.now(),created+1)};if(box.isConnected){status.textContent=errorRecord.content;prompt.value=message;resizePrompt();renderRecord(errorRecord);}await persist(currentThread,errorRecord,currentTitle);}finally{busy=false;syncComposer();if(box.isConnected)await updateQuota();}
  });
  prompt.disabled=false;prompt.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click();}});
- const composer=node("div",undefined,"studio-composer");composer.append(field("Sua mensagem",prompt),send);const conversation=node("section",undefined,"studio-conversation");conversation.append(historyBar,historyStatus,chat,status,tabs,formatField,composer);const oldGallery=node("details");oldGallery.append(node("summary","Criações salvas anteriormente"),gallery);box.append(tutorial,quota,conversation,button("Verificar conexão novamente",async()=>{if(!busy&&!checking&&await updateQuota())status.textContent="Conexão disponível. Envie sua mensagem.";}),oldGallery);main.append(box);choose("ideas");syncComposer();
+ const top=node("header",undefined,"zynox-chat-header"),brand=node("div",undefined,"zynox-chat-title");brand.append(node("h1","ZYNOX AI"),node("small","Assistente inteligente"));
+ const historyMenu=node("details",undefined,"zynox-chat-menu zynox-chat-history"),historySummary=node("summary","☰");historySummary.setAttribute("aria-label","Histórico de conversas");
+ const historyPopup=node("div",undefined,"zynox-chat-popup");historyPopup.append(node("h3","Conversas"),historyBar,historyStatus);historyMenu.append(historySummary,historyPopup);
+ const options=node("details",undefined,"zynox-chat-menu zynox-chat-options"),optionSummary=node("summary","•••");optionSummary.setAttribute("aria-label","Opções da IA");const optionPopup=node("div",undefined,"zynox-chat-popup");
+ const oldGallery=node("details");oldGallery.append(node("summary","Criações salvas anteriormente"),gallery);
+ const help=node("details");help.append(node("summary","Como funciona"),tutorial);
+ optionPopup.append(node("h3","Opções da IA"),quota,help,oldGallery,button("Verificar conexão",async()=>{if(!busy&&!checking&&await updateQuota()){status.textContent="Conexão disponível.";options.open=false;}}));options.append(optionSummary,optionPopup);top.append(historyMenu,brand,options);
+ const tools=node("details",undefined,"zynox-chat-menu zynox-chat-tools"),plus=node("summary","+");plus.setAttribute("aria-label","Ferramentas de criação");const toolsPopup=node("div",undefined,"zynox-chat-popup");toolsPopup.append(node("h3","Criar com IA"),tabs,formatField,examples);tools.append(plus,toolsPopup);
+ for(const menu of [historyMenu,options,tools])menu.addEventListener("toggle",()=>{if(menu.open)for(const other of [historyMenu,options,tools])if(other!==menu)other.open=false;});
+ historySelect.addEventListener("change",()=>{if(!busy)historyMenu.open=false;});historyBar.addEventListener("click",e=>{if(e.target.closest("button")?.textContent==="Nova conversa"&&!busy)historyMenu.open=false;});
+ for(const item of examples.querySelectorAll("button"))item.addEventListener("click",()=>{tools.open=false;resizePrompt();});
+ const composer=node("div",undefined,"studio-composer zynox-chat-composer");composer.append(tools,prompt,send);send.classList.add("zynox-chat-send");
+ const footer=node("footer",undefined,"zynox-chat-footer");footer.append(status,composer);
+ const conversation=node("section",undefined,"studio-conversation zynox-chat-screen");conversation.append(top,chat,footer);box.append(conversation);main.append(box);choose("ideas");syncComposer();fitViewport();resizePrompt();
  updateQuota().then(ok=>{if(box.isConnected&&ok)status.textContent="Como posso ajudar?";});showGallery();
  (async()=>{try{const rows=await refreshThreads();loadingHistory=false;if(rows.length)await openThread(rows[0].id);historyStatus.textContent="Histórico automático neste aparelho. Não sincroniza entre dispositivos.";}catch(e){historyStatus.textContent="Histórico indisponível: "+e.message;}finally{loadingHistory=false;syncComposer();}})();
 
