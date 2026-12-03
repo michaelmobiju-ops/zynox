@@ -1848,7 +1848,7 @@ function renderStudio(main){
  }
  const send=button("Enviar",async()=>{
   if(busy||checking)return;const message=prompt.value.trim(),kind=mode==="image"||imageRequest(message)?"image":"ideas",shape=mode==="image"?format.value:/banner/i.test(message)?"banner":"avatar";if(!message){status.textContent="Descreva o que deseja criar.";prompt.focus();return;}if(!available&&!(await updateQuota()))return;
-  busy=true;syncComposer();addMessage("studio-user",message);prompt.value="";status.textContent=kind==="image"?"Gerando imagem...":"Preparando ideias...";
+  busy=true;const started=performance.now();syncComposer();addMessage("studio-user",message);prompt.value="";status.textContent=kind==="image"?"Gerando imagem...":"ZYNOX AI está respondendo...";
   try{
    const res=await fetch("/api/chat/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:kind,format:shape,prompt:message,history:history.slice(-6).map(m=>({role:m.role,content:m.content.slice(0,1800)}))})});
    if(!res.ok){const error=await res.json();throw Error(error.error||"Geração indisponível.");}
@@ -1863,7 +1863,7 @@ function renderStudio(main){
     // Revoke the URL when the page is no longer in the document.
     
    }else{const data=await res.json();if(data.type!=="ideas")throw Error("Resposta inesperada.");history.push({role:"user",content:message},{role:"assistant",content:data.text});if(history.length>8)history.splice(0,history.length-8);const item=addMessage("studio-assistant",data.text);item.append(saveButton({id:crypto.randomUUID(),mode:kind,prompt:message,text:data.text}));}
-   if(kind==="image")choose("ideas");chat.scrollTop=chat.scrollHeight;status.textContent="Pronto para um novo pedido.";
+   if(kind==="image")choose("ideas");chat.scrollTop=chat.scrollHeight;status.textContent="Resposta concluída em "+((performance.now()-started)/1000).toLocaleString("pt-BR",{maximumFractionDigits:1})+" s.";
   }catch(e){status.textContent=e.message;prompt.value=message;}finally{busy=false;syncComposer();if(box.isConnected)await updateQuota();}
  });
  prompt.disabled=false;prompt.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click();}});

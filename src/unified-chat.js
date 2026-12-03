@@ -11,9 +11,15 @@ export function chatInput(b){
  const history=b.history??[];if(!Array.isArray(history)||history.length>8||history.some(m=>!m||!["user","assistant"].includes(m.role)||typeof m.content!=="string"||m.content.length>2000)||history.reduce((n,m)=>n+m.content.length,0)>12000)return null;
  return {mode:b.mode,prompt:b.prompt.trim(),format:b.format,history};
 }
+export function responseBudget(prompt){
+ const s=prompt.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+ if(/\b(?:detalhad[oa]s?|complet[oa]s?|passo a passo|tutorial|aprofund|explique tudo|texto longo|codigo|prompt completo)\b/.test(s)||s.length>450)return 1024;
+ if(/^(?:oi|ola|opa|e ai|bom dia|boa tarde|boa noite|obrigad[oa]|valeu|tudo bem)[!?.\s]*$/.test(s))return 128;
+ return 512;
+}
 export async function generateWorkersAI(ai,input){
  if(input.mode==="image")return runStudioModel(ai,input);
- const r=await ai.run(models.text,{messages:[{role:"system",content:"Você é ZYNOX AI, assistente baseado em Google Gemma. Converse naturalmente em português brasileiro ou no idioma solicitado. Ajude com dúvidas, nomes, ideias e organização de lojas. Não alegue acesso a dados, pedidos, Discord, internet ou ações externas. Não peça segredos nem dados pessoais. Respeite a segurança e os direitos de terceiros. Responda considerando o contexto fornecido."},...input.history,{role:"user",content:input.prompt}],max_completion_tokens:1024,stream:false,store:false});
+ const r=await ai.run(models.text,{messages:[{role:"system",content:"Você é ZYNOX AI, assistente baseado em Google Gemma. Converse naturalmente em português brasileiro ou no idioma solicitado. Ajude com dúvidas, nomes, ideias e organização de lojas. Não alegue acesso a dados, pedidos, Discord, internet ou ações externas. Não peça segredos nem dados pessoais. Respeite a segurança e os direitos de terceiros. Responda diretamente, sem introduções repetitivas. Seja breve em pedidos simples e detalhado quando solicitado. Considere o contexto fornecido."},...input.history,{role:"user",content:input.prompt}],max_completion_tokens:responseBudget(input.prompt),chat_template_kwargs:{enable_thinking:false},stream:false,store:false});
  const value=r?.choices?.[0]?.message?.content??r?.response;
  const text=typeof value==="string"?value.trim():"";if(!text)throw Error("empty response");
  return json({type:"ideas",text:text.slice(0,8000)});
