@@ -31,6 +31,7 @@ const pageNames = {
   backup: "ZYNOX Backup",
   migration: "ZYNOX Migration",
   giveaways: "ZYNOX Giveaways",
+  invites: "ZYNOX Invites",
   shield: "ZYNOX Shield",
   reports: "ZYNOX Analytics",
   integrations: "Integrações",
@@ -922,6 +923,7 @@ function navigate(page) {
   if(page==="backup"){renderBackup(main);return;}
   if(page==="migration"){renderMigration(main);return;}
   if(page==="giveaways"){renderGiveaways(main);return;}
+  if(page==="invites"){renderInvites(main);return;}
   if(page==="deliveries"){renderDeliveryCenter(main);return;}
   if(page==="rewards"){renderRewards(main);return;}
   if(page==="customers"){renderCRM(main);return;}
@@ -2118,4 +2120,22 @@ function renderGiveaways(main){
  const publish=button("Publicar sorteio gratuito",async()=>{const at=new Date(ends.value);if(!Number.isFinite(at.getTime())||!count.value||!count.checkValidity())throw Error("Confira data e quantidade de vencedores.");if(!await confirmInApp("Publicar o sorteio no canal selecionado? Confirme que o prêmio e os requisitos são legítimos, gratuitos e permitidos."))return;await post({action:"create",confirm:"PUBLICAR",title:title.value,prize:prize.value,channel_id:channel.value,role_id:role.value.trim(),winner_count:Number(count.value),ends_at:at.toISOString()});toast("Sorteio publicado.",true);await load();});publish.disabled=true;
  box.append(node("p","Não exija pagamento ou compra para participar. Cabe ao vendedor verificar as regras aplicáveis à promoção e entregar o prêmio. O cargo, se informado, é verificado no momento da participação."),field("Título",title),field("Prêmio e regras",prize),field("Canal autorizado",channel),field("Cargo necessário (opcional)",role),field("Número de vencedores",count),field("Encerramento (horário do dispositivo)",ends),publish,node("p","Até cinco sorteios ativos por loja e 5.000 contas por sorteio. Resultados são publicados periodicamente, sem reenvio automático se houver dúvida sobre o envio."),status,list);main.append(box);
  api("/api/store/channels?store="+encodeURIComponent(id)).then(d=>{if(!box.isConnected)return;channel.append(...(d.channels||[]).filter(c=>c.available).map(c=>new Option(c.name||c.id,c.id)));publish.disabled=!channel.options.length;}).catch(e=>status.textContent=e.message);load();
+}
+
+function renderInvites(main){
+ const id=ZYNOX.store?.id;if(!id)return;
+ const box=panel("ZYNOX Invites","Indicações confirmadas pela loja, ranking, pontos e cargo VIP por meta.");
+ const enabled=node("input");enabled.type="checkbox";
+ const goal=input("Meta","number"),points=input("Pontos por indicação","number"),role=input("ID do cargo VIP opcional"),status=node("p","Carregando..."),ranking=node("div"),history=node("div");
+ goal.min="1";goal.max="1000";goal.step="1";points.min="0";points.max="1000";points.step="1";
+ const post=b=>api("/api/commerce/invites",{store_id:id,...b});
+ const save=button("Salvar configurações",async()=>{if(!goal.value||!points.value||!goal.checkValidity()||!points.checkValidity())throw Error("Confira os limites.");await post({action:"settings",enabled:enabled.checked,goal:Number(goal.value),points:Number(points.value),role_id:role.value.trim()});toast("Configuração salva.",true);await load();});
+ save.disabled=true;
+ async function load(){try{const d=await api("/api/commerce/invites?store="+encodeURIComponent(id));if(!box.isConnected)return;enabled.checked=!!d.settings.enabled;goal.value=d.settings.goal;points.value=d.settings.points;role.value=d.settings.role_id||"";save.disabled=false;status.textContent=d.settings.enabled?"Indicações habilitadas.":"Indicações desativadas.";ranking.replaceChildren();history.replaceChildren();
+ for(const [i,r] of d.ranking.entries())ranking.append(node("p",(i+1)+"º · "+r.inviter_id+" — "+r.total+" indicações aprovadas · "+r.points+" pontos"));
+ if(!d.ranking.length)ranking.append(node("p","Nenhuma indicação aprovada."));
+ for(const r of d.referrals){const c=node("article",undefined,"control-item");c.append(node("h3","Indicado: "+r.invitee_id),node("p","Indicador: "+r.inviter_id),node("p",({pending:"Pendente",approved:"Aprovada",rejected:"Rejeitada"})[r.status]+" · "+formatDate(r.created_at)+" · "+r.points+" pontos"));
+ if(r.status==="pending")c.append(button("Aprovar indicação",async()=>{if(!await confirmInApp("Você verificou que esta pessoa realmente foi indicada por esse membro? O bot verifica permanência e membros, mas não identifica qual link Discord foi utilizado."))return;await post({action:"approve",invitee_id:r.invitee_id,confirm:"VERIFICADO"});await load();}),button("Rejeitar",async()=>{if(await confirmInApp("Rejeitar definitivamente esta indicação?")){await post({action:"reject",invitee_id:r.invitee_id});await load();}},true));history.append(c);}
+ if(!d.referrals.length)history.append(node("p","Nenhuma indicação registrada."));}catch(e){status.textContent=e.message;}}
+ box.append(node("p","Use /indicar para gerar o código, /convite codigo para registrar a indicação e /indicacoes para consultar o ranking. A indicação exige revisão do vendedor e 24 horas de permanência do indicado."),field("Ativar indicações",enabled),field("Meta para receber cargo",goal),field("Pontos por indicação aprovada (com Rewards ativo)",points),field("Cargo VIP opcional sem permissões administrativas",role),save,button("Registrar comandos Discord",async()=>{if(await confirmInApp("Registrar os três comandos de indicação neste servidor?")){await post({action:"commands"});toast("Comandos registrados.",true);}}),status,node("h3","Ranking de indicações"),ranking,node("h3","Histórico e aprovação"),history,node("p","Uma indicação por conta, sem autoindicação. Não há rastreamento automático dos links de convite do Discord; o cargo concedido não é revogado automaticamente."));main.append(box);load();
 }
