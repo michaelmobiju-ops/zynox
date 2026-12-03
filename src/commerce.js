@@ -1,3 +1,4 @@
+import {marketingApi} from "./marketing.js";
 import {analyticsApi} from "./analytics.js";
 import {shieldApi} from "./shield.js";
 import {flowApi} from "./flow.js";
@@ -27,6 +28,7 @@ export async function commerce(request,env,storeChannels){
  const list=async(sql,...args)=>(await env.DB.prepare(sql).bind(...args).all()).results;
  if(path==="/api/commerce/analytics"||path==="/api/commerce/analytics/export")return analyticsApi(request,env,store);
  if(path==="/api/commerce/shield")return shieldApi(request,env,store,body);
+ if(path==="/api/commerce/marketing")return marketingApi(request,env,store,body);
  if(path==="/api/commerce/flow")return flowApi(request,env,store,body);
  if(path==="/api/commerce/branding")return brandingApi(request,env,store,body);
  if(path==="/api/commerce/product-licenses"||path.startsWith("/api/commerce/product-licenses/"))return productLicenseApi(request,env,store,body);
