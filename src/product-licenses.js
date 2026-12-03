@@ -1,3 +1,16 @@
+export async function takeValidationSlot(db,store,minute,limit=120){
+ const row=await db.prepare("INSERT INTO license_validation_minutes(store_id,minute,attempts) VALUES(?,?,1) ON CONFLICT(store_id,minute) DO UPDATE SET attempts=attempts+1 WHERE attempts<? RETURNING attempts").bind(store,minute,limit).first();
+ return !!row;
+}
+export async function recordLicenseDenial(db,store,minute,reason){
+ await db.batch([db.prepare("UPDATE license_validation_minutes SET denied=denied+1 WHERE store_id=? AND minute=?").bind(store,minute),db.prepare("INSERT INTO license_validation_denials(store_id,minute,reason) VALUES(?,?,?) ON CONFLICT(store_id,minute,reason) DO UPDATE SET total=total+1").bind(store,minute,reason)]);
+}
+export async function maintainLicenseSecurity(env){
+ const db=env.DB,cutoff=Math.floor(Date.now()/60000)-30*1440;
+ await db.batch([db.prepare("DELETE FROM license_validation_minutes WHERE minute IN(SELECT minute FROM license_validation_minutes WHERE minute<? LIMIT 500)").bind(cutoff),db.prepare("DELETE FROM license_validation_denials WHERE minute IN(SELECT minute FROM license_validation_denials WHERE minute<? LIMIT 500)").bind(cutoff)]);
+ const rows=(await db.prepare("SELECT l.id,l.label,l.key_hint,l.expires_at,s.owner_id,CASE WHEN datetime(l.expires_at)<=datetime('now') THEN 'expired' ELSE 'soon' END AS stage FROM product_licenses l JOIN stores s ON s.id=l.store_id WHERE l.status='active' AND l.expires_at IS NOT NULL AND datetime(l.expires_at)<=datetime('now','+7 days') AND datetime(l.expires_at)>datetime('now','-7 days') AND NOT EXISTS(SELECT 1 FROM notifications n WHERE n.id='license:'||l.id||':'||l.expires_at||':'||CASE WHEN datetime(l.expires_at)<=datetime('now') THEN 'expired' ELSE 'soon' END) ORDER BY l.expires_at,l.id LIMIT 50").all()).results;
+ if(rows.length)await db.batch(rows.map(r=>db.prepare("INSERT OR IGNORE INTO notifications(id,user_id,title,message) VALUES(?,?,?,?)").bind("license:"+r.id+":"+r.expires_at+":"+r.stage,r.owner_id,r.stage==="expired"?"Licença vencida":"Licença vence em até 7 dias",r.label+" · final "+r.key_hint+" · "+r.expires_at+" UTC")));
+}
 const json=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const fail=(error,status=400)=>json({error},status);
 const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,"0")).join("");
@@ -33,6 +46,13 @@ export async function productLicenseApi(request,env,store,body){
   const count=await db.prepare("SELECT count(*) AS total"+filter).bind(id,q,q,q).first();
   const variants=(await db.prepare("SELECT v.id,p.name||' — '||v.name AS name FROM variants v JOIN products p ON p.id=v.product_id WHERE p.store_id=? AND p.status='active' AND v.infinite_stock=0 ORDER BY p.name,v.name LIMIT 100").bind(id).all()).results;
   return json({rows,total:count.total,page,variants});
+ }
+ if(request.method==="GET"&&path==="/api/commerce/product-licenses/security"){
+  const since=Math.floor(Date.now()/60000)-1440;
+  const stats=await db.prepare("SELECT coalesce(sum(attempts),0) AS attempts,coalesce(sum(denied),0) AS denied FROM license_validation_minutes WHERE store_id=? AND minute>=?").bind(id,since).first();
+  const reasons=(await db.prepare("SELECT reason,sum(total) AS total FROM license_validation_denials WHERE store_id=? AND minute>=? GROUP BY reason ORDER BY total DESC").bind(id,since).all()).results;
+  const upcoming=(await db.prepare("SELECT id,label,key_hint,expires_at FROM product_licenses WHERE store_id=? AND status='active' AND expires_at IS NOT NULL AND datetime(expires_at)>datetime('now') AND datetime(expires_at)<=datetime('now','+7 days') ORDER BY expires_at,id LIMIT 100").bind(id).all()).results;
+  return json({stats,reasons,upcoming});
  }
  if(request.method==="GET"&&path==="/api/commerce/product-licenses/events"){
   const l=await db.prepare("SELECT id FROM product_licenses WHERE store_id=? AND id=?").bind(id,url.searchParams.get("id")||"").first();
@@ -85,6 +105,7 @@ export async function productLicenseApi(request,env,store,body){
 }
 export async function validateProductLicense(request,env){
  if(request.method!=="POST")return fail("Método inválido.",405);
+ if(env.LICENSE_RATE_LIMITER){const ip=request.headers.get("CF-Connecting-IP")||"unknown";const gate=await env.LICENSE_RATE_LIMITER.limit({key:ip});if(!gate.success)return Response.json({error:"Muitas requisições."},{status:429,headers:{"Retry-After":"60","Cache-Control":"no-store"}});}
  if(Number(request.headers.get("Content-Length")||0)>4096)return fail("Dados inválidos.",413);
  let b;try{const raw=await request.text();if(raw.length>4096)return fail("Dados inválidos.",413);b=JSON.parse(raw);}catch{return fail("Dados inválidos.");}
  const key=b?.key,device=b?.device_id,account=b?.account_id;
@@ -93,15 +114,18 @@ export async function validateProductLicense(request,env){
  if(!/^Bearer zlx_[0-9a-f]{64}$/.test(token))return fail("Credencial de integração necessária.",401);
  const db=env.DB,credential=await db.prepare("SELECT store_id FROM product_license_api_credentials WHERE token_hash=?").bind(await hash(token.slice(7))).first();
  if(!credential)return fail("Credencial inválida.",401);
+ const minute=Math.floor(Date.now()/60000);
+ if(!await takeValidationSlot(db,credential.store_id,minute))return Response.json({error:"Limite de validações atingido."},{status:429,headers:{"Retry-After":String(60-Math.floor(Date.now()/1000)%60),"Cache-Control":"no-store"}});
+ const deny=async reason=>{await recordLicenseDenial(db,credential.store_id,minute,reason);return json({valid:false},403);};
  const l=await db.prepare("SELECT id,label,expires_at FROM product_licenses WHERE store_id=? AND key_hash=? AND status='active' AND (expires_at IS NULL OR datetime(expires_at)>datetime('now'))").bind(credential.store_id,await hash(key)).first();
- if(!l)return json({valid:false},403);
+ if(!l)return deny("key_invalid_or_inactive");
  const accountHash=await hash(JSON.stringify([l.id,account])),deviceHash=await hash(l.id+":"+device);
  try{
  const results=await db.batch([
  db.prepare("UPDATE product_licenses SET account_hash=? WHERE id=? AND store_id=? AND account_hash IS NULL AND status='active' AND (expires_at IS NULL OR datetime(expires_at)>datetime('now'))").bind(accountHash,l.id,credential.store_id),
  db.prepare("INSERT INTO product_license_devices(license_id,device_hash) SELECT id,? FROM product_licenses WHERE id=? AND store_id=? AND account_hash=? AND status='active' AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) ON CONFLICT(license_id,device_hash) DO UPDATE SET last_seen=CURRENT_TIMESTAMP").bind(deviceHash,l.id,credential.store_id,accountHash)
  ]);
- if(!results[1].meta.changes)return json({valid:false},403);
- }catch(e){if(String(e?.message).match(/license_device_denied|license_not_delivered/))return json({valid:false},403);throw e;}
+ if(!results[1].meta.changes)return deny("account_mismatch_or_inactive");
+ }catch(e){if(String(e?.message).includes("license_device_denied"))return deny("device_limit");if(String(e?.message).includes("license_not_delivered"))return deny("not_delivered");throw e;}
  return json({valid:true,label:l.label,expires_at:l.expires_at});
 }

@@ -30,5 +30,13 @@ namespace_id = "1001"
 limit = 5
 period = 60
 
+[[ratelimits]]
+name = "LICENSE_RATE_LIMITER"
+namespace_id = "1002"
+
+[ratelimits.simple]
+limit = 120
+period = 60
+
 [triggers]
 crons = ["*/5 * * * *"]
