@@ -23,6 +23,7 @@ const pageNames = {
   gateways: "Gateways e bancos",
   wallet: "Carteira digital",
   ai: "Zynox AI",
+  studio: "ZYNOX Studio",
   reports: "Relatórios",
   integrations: "Integrações",
   plans: "Planos",
@@ -874,7 +875,7 @@ async function loadHomeDashboard() {
 function navigate(page) {
   if (!pageNames[page]) return;
   if(page==="monitor"&&!isOwner())page="home";
-  if (!ZYNOX.store && !["home","dashboard","servers","control","account","plans","licenses","support","notifications","monitor"].includes(page)) page="servers";
+  if (!ZYNOX.store && !["home","dashboard","servers","control","account","plans","licenses","support","notifications","monitor","studio"].includes(page)) page="servers";
 
   if (page === "stock") page="products";
   if (page === "automations") page="integrations";
@@ -907,6 +908,7 @@ function navigate(page) {
   if(page==="productlicenses"){renderProductLicenses(main);return;}
   if(page==="whitelabel"){renderWhiteLabel(main);return;}
   if(page==="staff"){renderStaff(main);return;}
+  if(page==="studio"){renderStudio(main);return;}
 
   if (page === "control") {
     renderControl();
@@ -1763,4 +1765,55 @@ function renderStaff(main){
  for(const a of config.history)history.append(node("p",a.username+" · "+a.action+" · "+formatDate(a.created_at)));
  }catch(e){status.textContent=e.message;}}
  const link=node("a","Abrir painel do funcionário");link.href="/staff";box.append(link,node("p","O convite expira em 7 dias. O funcionário deve entrar com a conta Discord convidada."),form,status,list,node("h3","Auditoria (últimos 100 registros)"),history);main.append(box);load();
+}
+
+function renderStudio(main){
+ const box=panel("ZYNOX Studio","Seu espaço criativo para imagens, banners, logos e ideias de nomes.");
+ const tutorial=node("section",undefined,"studio-tutorial");
+ tutorial.append(node("h3","Como funciona"));
+ const steps=node("ol");for(const step of ["Escolha Gerar imagem ou Pedir ideias.","Para imagens, selecione avatar/logo, banner ou imagem livre.","Descreva o que você quer: nome, cores, estilo e detalhes.","Envie no chat. Imagens são respondidas apenas com a arte; ideias recebem texto.","Salve a imagem pelo botão de download. Para ajustar, envie uma nova descrição."])steps.append(node("li",step));tutorial.append(steps);
+ const examples=node("div",undefined,"studio-actions"),tabs=node("div",undefined,"studio-actions");
+ const chat=node("div",undefined,"studio-chat");chat.setAttribute("aria-label","Conversa criativa");chat.setAttribute("role","log");
+ const prompt=node("textarea",undefined,"control-input studio-prompt");prompt.rows=3;prompt.maxLength=1500;
+ const status=node("p","Verificando disponibilidade...", "studio-status");status.setAttribute("role","status");
+ const format=node("select",undefined,"control-input");for(const [value,label] of [["avatar","Avatar / Logo — quadrado"],["banner","Banner — horizontal 5:2"],["image","Imagem livre"]])format.append(new Option(label,value));
+ const formatField=field("Formato da imagem",format);
+ let mode="image",available=false,busy=false;
+ const imageTab=button("Gerar imagem",()=>choose("image")),ideaTab=button("Pedir ideias",()=>choose("ideas"));
+ function choose(next){mode=next;imageTab.setAttribute("aria-pressed",String(mode==="image"));ideaTab.setAttribute("aria-pressed",String(mode==="ideas"));formatField.hidden=mode!=="image";prompt.placeholder=mode==="image"?"Ex.: Logo de bot com letra Z, preto e roxo neon, estilo futurista...":"Ex.: Sugira 10 nomes curtos e originais para uma loja digital...";}
+ tabs.append(imageTab,ideaTab);examples.append(button("Exemplo de logo",()=>{choose("image");format.value="avatar";prompt.value="Crie um logo minimalista de bot Discord com uma letra Z, roxo neon, preto e brilho discreto.";prompt.focus();}),button("Exemplo de banner",()=>{choose("image");format.value="banner";prompt.value="Crie um banner futurista para uma loja digital, preto e dourado, com iluminação cinematográfica e elementos centralizados.";prompt.focus();}),button("Exemplo de nomes",()=>{choose("ideas");prompt.value="Sugira 10 nomes curtos, modernos e memoráveis para um bot de vendas no Discord.";prompt.focus();}));
+ function addMessage(who,value){const item=node("article",undefined,"studio-message "+who);item.append(node("p",value));chat.append(item);chat.scrollTop=chat.scrollHeight;return item;}
+ async function formatImage(blob,kind){
+  if(kind==="image")return blob;
+  const bitmap=await createImageBitmap(blob);
+  try{const [w,h]=kind==="avatar"?[512,512]:[960,384],ratio=w/h;
+   let sw=bitmap.width,sh=bitmap.height;if(sw/sh>ratio)sw=sh*ratio;else sh=sw/ratio;
+   const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
+   canvas.getContext("2d").drawImage(bitmap,(bitmap.width-sw)/2,(bitmap.height-sh)/2,sw,sh,0,0,w,h);
+   return await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error("Não foi possível formatar a imagem.")),"image/png"));
+  }finally{bitmap.close();}
+ }
+ const send=button("Enviar",async()=>{
+  if(busy||!available)return;const message=prompt.value.trim(),kind=mode,shape=format.value;if(!message)throw Error("Descreva o que deseja criar.");
+  busy=true;prompt.disabled=true;addMessage("studio-user",message);prompt.value="";status.textContent=kind==="image"?"Gerando imagem...":"Preparando ideias...";
+  try{
+   const res=await fetch("/api/studio/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:kind,format:shape,prompt:message})});
+   if(!res.ok){const error=await res.json();throw Error(error.error||"Geração indisponível.");}
+   if(!box.isConnected)return;
+   if(kind==="image"){
+    if(!res.headers.get("Content-Type")?.startsWith("image/"))throw Error("Resposta de imagem inválida.");
+    const blob=await formatImage(await res.blob(),shape);if(!box.isConnected)return;
+    const url=URL.createObjectURL(blob),item=node("article",undefined,"studio-message studio-assistant");
+    const img=node("img");img.src=url;img.alt="Imagem criada pelo ZYNOX Studio";img.className="studio-art";
+    const download=node("a","Salvar imagem","control-button");download.href=url;download.download="zynox-studio-"+shape+"."+ (blob.type==="image/png"?"png":"jpg");
+    item.append(img,download);chat.append(item);
+    // Revoke the URL when the page is no longer in the document.
+    const observer=new MutationObserver(()=>{if(!item.isConnected){URL.revokeObjectURL(url);observer.disconnect();}});observer.observe(main,{childList:true,subtree:true});
+   }else{const data=await res.json();if(data.type!=="ideas")throw Error("Resposta inesperada.");addMessage("studio-assistant",data.text);}
+   chat.scrollTop=chat.scrollHeight;status.textContent="Pronto para um novo pedido.";
+  }catch(e){status.textContent=e.message;prompt.value=message;}finally{busy=false;prompt.disabled=!available;if(box.isConnected)prompt.focus();}
+ });
+ send.disabled=true;prompt.disabled=true;prompt.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click();}});
+ box.append(tutorial,examples,tabs,formatField,chat,status,field("Sua mensagem",prompt),send);main.append(box);choose("image");
+ api("/api/studio/status").then(d=>{if(!box.isConnected)return;available=d.available;send.disabled=!available;prompt.disabled=!available;status.textContent=available?"Limite inicial: até "+d.limits.images+" imagens e "+d.limits.ideas+" pedidos de ideias por conta/dia, sujeito ao limite global.":"IA indisponível: configure o Workers AI.";}).catch(e=>status.textContent=e.message);
 }
