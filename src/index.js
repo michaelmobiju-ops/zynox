@@ -1,3 +1,4 @@
+import {marketplacePublic} from "./marketplace.js";
 import {runMarketing} from "./marketing.js";
 import {cleanShield} from "./shield.js";
 import {runFlows} from "./flow.js";
@@ -155,6 +156,8 @@ export default {
         return json(await checkServices(env));
       }
 
+      if(path==="/api/marketplace"||path.startsWith("/api/marketplace/"))return marketplacePublic(request,env);
+      if(path==="/marketplace"||path==="/marketplace/")return servePage(request,env,"/marketplace.html");
       if (path.startsWith("/api/storefront/")) return storefront(request,env);
       if (/^\/loja\/[a-f0-9-]{36}\/?$/i.test(path)) return servePage(request,env,"/storefront.html");
 
