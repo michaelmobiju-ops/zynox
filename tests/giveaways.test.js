@@ -1,0 +1,3 @@
+import test from "node:test";import assert from "node:assert/strict";import {selectWinners,giveawayInput} from "../src/giveaways.js";
+test("draw has unique winners and is bounded",()=>{assert.deepEqual(selectWinners(["a","a","b"],10,()=>0),["a","b"]);assert.equal(selectWinners([],3).length,0);});
+test("giveaway input validates end and winners",()=>{const now=Date.parse("2026-12-03T12:00:00Z"),b={title:"Sorteio",prize:"Produto",channel_id:"123456789012345678",winner_count:2,ends_at:"2026-12-03T13:00:00Z"};assert.ok(giveawayInput(b,now));assert.equal(giveawayInput({...b,winner_count:11},now),null);});
