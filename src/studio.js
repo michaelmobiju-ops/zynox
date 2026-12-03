@@ -1,12 +1,19 @@
 import {getSession} from "./auth.js";
 const json=(x,status=200)=>Response.json(x,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const fail=(error,status=400)=>json({error},status);
-const formats={avatar:"square avatar or logo for a Discord bot, centered readable icon, ample margins",banner:"wide horizontal banner composition, all important elements within the center horizontal third, cinematic composition",image:"professional digital artwork, clean composition"};
+const formats={avatar:"square avatar or logo for a Discord bot, centered readable icon, ample margins",banner:"wide horizontal banner composition, all important elements within the center horizontal third, cinematic composition",portrait:"vertical poster layout, centered subject and generous margins",square:"square social media artwork, centered composition",image:"professional digital artwork, clean composition"};
 export function studioInput(body){
  if(!body||typeof body.prompt!=="string"||!["image","ideas"].includes(body.mode))return null;
  const prompt=body.prompt.trim();if(!prompt||prompt.length>1500)return null;
  if(body.mode==="image"&&!Object.hasOwn(formats,body.format))return null;
  return {prompt,mode:body.mode,format:body.mode==="image"?body.format:null};
+}
+export async function moderateStudio(ai,prompt){
+ const r=await ai.run("@cf/meta/llama-guard-3-8b",{messages:[{role:"user",content:prompt}],max_tokens:64,temperature:0});
+ const result=typeof r.response==="string"?r.response.trim().toLowerCase():"";
+ if(result==="safe")return true;
+ if(/^unsafe(?:\s|$)/.test(result))return false;
+ throw Error("moderation unavailable");
 }
 export async function runStudioModel(ai,input){
  if(input.mode==="ideas"){
@@ -14,7 +21,7 @@ export async function runStudioModel(ai,input){
   if(typeof result.response!=="string"||!result.response.trim())throw Error("empty");
   return json({type:"ideas",text:result.response.trim().slice(0,6000)});
  }
- const result=await ai.run("@cf/black-forest-labs/flux-1-schnell",{prompt:"Create a professional "+formats[input.format]+". Safe, non-explicit creative artwork for a digital store or Discord bot. User design brief: "+input.prompt,steps:4});
+ const result=await ai.run("@cf/black-forest-labs/flux-1-schnell",{prompt:"Create a professional "+formats[input.format]+". Safe, non-explicit creative artwork for a digital store or Discord bot. User design brief: "+input.prompt,steps:8});
  if(typeof result.image!=="string"||result.image.length>8000000)throw Error("invalid image");
  const bytes=Uint8Array.from(atob(result.image),c=>c.charCodeAt(0));
  if(bytes.length<3||bytes[0]!==255||bytes[1]!==216||bytes[2]!==255)throw Error("invalid image");
@@ -24,7 +31,12 @@ export async function studioApi(request,env){
  const user=await getSession(request,env);if(!user)return fail("Autenticação necessária.",401);
  if(!["owner","admin"].includes(user.role)&&!await env.DB.prepare("SELECT id FROM subscriptions WHERE user_id=? AND status='active' AND (lifetime=1 OR datetime(expires_at)>datetime('now'))").bind(user.id).first())return fail("Assinatura necessária.",403);
  const url=new URL(request.url);
- if(url.pathname==="/api/studio/status"&&request.method==="GET")return json({available:!!env.AI,limits:{images:3,ideas:10},reset:"UTC"});
+ if(url.pathname==="/api/studio/status"&&request.method==="GET"){
+  const day=new Date().toISOString().slice(0,10);
+  const usage=(await env.DB.prepare("SELECT mode,count(*) AS total,sum(CASE WHEN user_id=? THEN 1 ELSE 0 END) AS own FROM studio_usage WHERE day=? GROUP BY mode").bind(user.id,day).all()).results;
+  const remaining=(mode,own,global)=>{const r=usage.find(x=>x.mode===mode);return Math.max(0,Math.min(own-(r?.own||0),global-(r?.total||0)));};
+  return json({available:!!env.AI,limits:{images:3,ideas:10},remaining:{images:remaining("image",3,10),ideas:remaining("ideas",10,50)},reset:"UTC"});
+ }
  if(url.pathname!=="/api/studio/generate"||request.method!=="POST")return fail("Rota inválida.",404);
  if(request.headers.get("Origin")!==url.origin)return fail("Origem inválida.",403);
  if(!env.AI)return fail("IA ainda não configurada.",503);
@@ -33,6 +45,6 @@ export async function studioApi(request,env){
  const day=new Date().toISOString().slice(0,10);
  try{await env.DB.prepare("INSERT INTO studio_usage(id,user_id,day,mode) VALUES(?,?,?,?)").bind(crypto.randomUUID(),user.id,day,input.mode).run();}
  catch(e){if(String(e).includes("studio_daily_limit"))return fail("Limite diário do Studio atingido. Tente novamente após a renovação diária.",429);throw e;}
- try{return await runStudioModel(env.AI,input);}catch{return fail("Não foi possível gerar o conteúdo agora. Confira a disponibilidade e os limites da IA.",502);}
+ try{if(!await moderateStudio(env.AI,input.prompt))return fail("Pedido não permitido pelas regras de conteúdo do Studio.",422);return await runStudioModel(env.AI,input);}catch{return fail("Não foi possível gerar o conteúdo agora. Confira a disponibilidade e os limites da IA.",502);}
 }
 export async function cleanStudioUsage(env){await env.DB.prepare("DELETE FROM studio_usage WHERE id IN(SELECT id FROM studio_usage WHERE day<date('now','-30 days') LIMIT 500)").run();}
