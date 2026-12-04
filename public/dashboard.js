@@ -1799,8 +1799,8 @@ function renderStudio(main){
  const format=node("select",undefined,"control-input");for(const [value,label] of [["avatar","Avatar / Logo — quadrado"],["banner","Banner — horizontal 5:2"],["portrait","Poster — vertical 9:16"],["square","Post — quadrado"],["image","Imagem livre"]])format.append(new Option(label,value));
  const formatField=field("Formato da imagem",format);
  const quality=node("select",undefined,"control-input");quality.append(new Option("Alta qualidade · FLUX.2 Dev","quality"),new Option("Rápido · FLUX.1 Schnell","fast"));const qualityField=field("Qualidade da imagem",quality);
- let attachment=null,attachmentMode="ideas",attachmentLoading=false,attachmentEpoch=0;let mode="ideas",available=false,busy=false,checking=false,loadingHistory=true,thread=crypto.randomUUID(),title="",saveFailed=false;const history=[];
- function syncComposer(){prompt.disabled=busy||loadingHistory;send.disabled=busy||checking||loadingHistory||attachmentLoading;send.textContent=busy?"…":"↑";send.setAttribute("aria-label",busy?"Gerando resposta":"Enviar mensagem");}
+ let attachment=null,attachmentMode="ideas",attachmentLoading=false,attachmentEpoch=0;let mode="ideas",available=false,busy=false,checking=false,loadingHistory=true,thread=crypto.randomUUID(),title="",saveFailed=false;const history=[],records=[];let replayDraft=null;
+ function syncComposer(){prompt.disabled=busy||loadingHistory;send.disabled=busy||checking||loadingHistory||attachmentLoading;send.textContent=busy?"…":"↑";send.setAttribute("aria-label",busy?"Gerando resposta":"Enviar mensagem");for(const b of chat.querySelectorAll("[data-chat-replay]"))b.disabled=busy||checking||loadingHistory||attachmentLoading;}
  const quota=node("p","","studio-status"),gallery=node("section",undefined,"studio-gallery"),account=ZYNOX.user?.id;
  const objects=new Set(),chatObjects=new Set();
  const historySelect=node("select",undefined,"control-input"),historyStatus=node("p","Carregando histórico...","studio-status");historySelect.setAttribute("aria-label","Histórico de conversas");
@@ -1879,15 +1879,35 @@ function renderStudio(main){
    }),button("Fechar",()=>form.remove()));wrap.querySelector(".studio-apply-form")?.remove();wrap.append(form);await refresh();
   }));return wrap;
  }
+ function messageActions(item,r){
+  const actions=node("div",undefined,"studio-message-actions");
+  if(typeof r.content==="string"&&r.role!=="error"){const copy=button("Copiar",async()=>{try{await navigator.clipboard.writeText(r.content);toast("Mensagem copiada.",true);}catch{status.textContent="Não foi possível copiar. Selecione o texto manualmente.";}});actions.append(copy);}
+  const action=r.role==="user"?"edit":r.role==="assistant"?"regenerate":null;
+  if(action){const b=button(action==="edit"?"Editar":"Regenerar",()=>replay(r.id,action));b.dataset.chatReplay=action;b.disabled=busy||checking||loadingHistory||attachmentLoading;actions.append(b);}
+  if(actions.childNodes.length)item.append(actions);
+ }
+ async function replay(id,action){
+  if(busy||checking||loadingHistory||attachmentLoading)return;
+  const plan=globalThis.ZynoxChatReplay.plan(records,id,action);if(!plan){status.textContent="Pedido original não encontrado.";return;}
+  if((prompt.value.trim()||attachment)&&!await confirmInApp("Substituir o rascunho atual?"))return;
+  if(busy||checking||loadingHistory||attachmentLoading||!box.isConnected)return;
+  loadingHistory=true;syncComposer();const newThread=crypto.randomUUID();
+  try{await storage.fork(account,newThread,plan.prefix,"Versão · "+(title||plan.message).slice(0,55));}catch(e){status.textContent="Não foi possível criar uma versão: "+e.message;return;}finally{loadingHistory=false;syncComposer();}
+  await openThread(newThread);if(!box.isConnected||thread!==newThread)return;
+  replayDraft=plan;choose(plan.mode);format.value=plan.format;quality.value=plan.quality;if(plan.attachment)setAttachment(plan.attachment,plan.mode);prompt.value=plan.message;resizePrompt();
+  status.textContent=action==="edit"?"Edite e envie. A conversa original foi preservada.":"Gerando nova versão...";
+  if(action==="regenerate")send.click();else prompt.focus();
+ }
  function renderRecord(r){
   if(!box.isConnected)return;
-  if(r.attachment){const item=addMessage("studio-user",r.content),img=node("img");const url=objectUrl(r.attachment);chatObjects.add(url);img.src=url;img.alt="Foto enviada";img.className="studio-art";item.prepend(img);}
-  else if(r.blob){const url=objectUrl(r.blob);chatObjects.add(url);const item=node("article",undefined,"studio-message studio-assistant"),img=node("img");img.src=url;img.alt="Imagem criada pela ZYNOX AI";img.className="studio-art";const download=node("a","Salvar imagem","control-button");download.href=url;download.download="zynox-ai-"+(r.format||"image")+"."+(r.blob.type==="image/png"?"png":"jpg");item.append(img,download,button("Editar imagem",()=>prepareAttachment(r.blob,"image")),applyButton(r.blob));chat.append(item);}
+  records.push(r);
+  if(r.attachment){const item=addMessage("studio-user",r.content),img=node("img");const url=objectUrl(r.attachment);chatObjects.add(url);img.src=url;img.alt="Foto enviada";img.className="studio-art";item.prepend(img);messageActions(item,r);}
+  else if(r.blob){const url=objectUrl(r.blob);chatObjects.add(url);const item=node("article",undefined,"studio-message studio-assistant"),img=node("img");img.src=url;img.alt="Imagem criada pela ZYNOX AI";img.className="studio-art";const download=node("a","Salvar imagem","control-button");download.href=url;download.download="zynox-ai-"+(r.format||"image")+"."+(r.blob.type==="image/png"?"png":"jpg");item.append(img,download,button("Editar imagem",()=>prepareAttachment(r.blob,"image")),applyButton(r.blob));messageActions(item,r);chat.append(item);}
   else if(r.role==="error"){const item=addMessage("studio-assistant",r.content);item.classList.add("studio-error");}
-  else addMessage(r.role==="user"?"studio-user":"studio-assistant",r.content);
+  else{const item=addMessage(r.role==="user"?"studio-user":"studio-assistant",r.content);messageActions(item,r);}
   chat.scrollTop=chat.scrollHeight;
  }
- function clearView(){clearAttachment();for(const u of chatObjects){URL.revokeObjectURL(u);objects.delete(u);}chatObjects.clear();history.length=0;chat.replaceChildren();}
+ function clearView(){replayDraft=null;records.length=0;clearAttachment();for(const u of chatObjects){URL.revokeObjectURL(u);objects.delete(u);}chatObjects.clear();history.length=0;chat.replaceChildren();}
  async function refreshThreads(){const rows=await storage.list(account);if(!box.isConnected)return rows;historySelect.replaceChildren(new Option("Nova conversa",""),...rows.map(r=>new Option(r.title+" · "+new Date(r.updated).toLocaleDateString("pt-BR"),r.id)));historySelect.value=rows.some(r=>r.id===thread)?thread:"";return rows;}
  async function persist(id,record,conversationTitle){try{await storage.append(account,id,record,conversationTitle);if(box.isConnected){historyStatus.textContent=saveFailed?"Algumas mensagens não puderam ser salvas.":"Histórico salvo automaticamente neste aparelho.";await refreshThreads();}}catch(e){saveFailed=true;if(box.isConnected)historyStatus.textContent="Não foi possível salvar no aparelho: "+(e.message||"armazenamento indisponível");}}
  async function openThread(id){if(busy||loadingHistory)return;loadingHistory=true;syncComposer();try{const rows=id?await storage.messages(account,id):[];if(!box.isConnected)return;clearView();thread=id||crypto.randomUUID();title=rows.find(r=>r.role==="user")?.content||"";for(const r of rows){renderRecord(r);if(r.blob)history.push({role:"assistant",content:"[Imagem gerada]"});else if(["user","assistant"].includes(r.role))history.push({role:r.role,content:r.content});}if(history.length>8)history.splice(0,history.length-8);prompt.value="";resizePrompt();choose("ideas");await refreshThreads();}catch(e){historyStatus.textContent="Histórico indisponível: "+e.message;}finally{loadingHistory=false;syncComposer();}}
@@ -1910,12 +1930,12 @@ function renderStudio(main){
   }finally{bitmap.close();}
  }
  const send=button("Enviar",async()=>{
-  if(busy||checking||loadingHistory||attachmentLoading)return;const attached=attachment,message=prompt.value.trim()||(attached&&attachmentMode==="ideas"?"Descreva esta imagem.":""),intent=globalThis.ZynoxChatIntent.route(message,history,mode,format.value),kind=attached?attachmentMode:intent.mode,shape=attached?"image":intent.format,profile=attached&&kind==="image"?"quality":quality.value;if(!message){status.textContent="Descreva o que deseja criar.";prompt.focus();return;}if(!available&&!(await updateQuota()))return;
-  busy=true;const started=performance.now(),currentThread=thread,created=Date.now();title=title||message;const currentTitle=title,userRecord={id:crypto.randomUUID(),role:"user",content:message,created,...(attached?{attachment:attached}:{})};syncComposer();renderRecord(userRecord);clearAttachment();prompt.value="";resizePrompt();status.textContent=kind==="image"?(profile==="quality"?"Criando imagem em alta qualidade...":"Gerando imagem rápida..."):"ZYNOX AI está respondendo...";
+  if(busy||checking||loadingHistory||attachmentLoading)return;const attached=attachment,message=prompt.value.trim()||(attached&&attachmentMode==="ideas"?"Descreva esta imagem.":""),draft=replayDraft,intent=globalThis.ZynoxChatIntent.route(message,history,mode,format.value),same=!!draft&&message===draft.message&&mode===draft.mode,kind=attached?attachmentMode:same?draft.mode:intent.mode,shape=attached?"image":same?draft.format:intent.format,profile=attached&&kind==="image"?"quality":quality.value,requestPrompt=attached?message:same&&draft.resolved?draft.resolved:intent.prompt;if(!message){status.textContent="Descreva o que deseja criar.";prompt.focus();return;}if(!available&&!(await updateQuota()))return;
+  busy=true;const started=performance.now(),currentThread=thread,created=Date.now();title=title||message;const currentTitle=title,userRecord={id:crypto.randomUUID(),role:"user",content:message,created,requestMode:kind,requestFormat:shape,requestQuality:profile,requestPrompt,...(attached?{attachment:attached}:{})};replayDraft=null;syncComposer();renderRecord(userRecord);clearAttachment();prompt.value="";resizePrompt();status.textContent=kind==="image"?(profile==="quality"?"Criando imagem em alta qualidade...":"Gerando imagem rápida..."):"ZYNOX AI está respondendo...";
   let live=null;
   try{
    await persist(currentThread,userRecord,currentTitle);
-   const res=await fetch("/api/chat/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:kind,stream:kind==="ideas",format:shape,quality:kind==="image"?profile:undefined,prompt:attached?message:intent.prompt,...(attached?{attachment:await asDataURL(attached)}:{}),history:history.slice(-6).map(m=>({role:m.role,content:m.content.slice(0,1800)}))})});
+   const res=await fetch("/api/chat/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:kind,stream:kind==="ideas",format:shape,quality:kind==="image"?profile:undefined,prompt:requestPrompt,...(attached?{attachment:await asDataURL(attached)}:{}),history:history.slice(-6).map(m=>({role:m.role,content:m.content.slice(0,1800)}))})});
    if(!res.ok){const error=await res.json();throw Error(error.error||"Geração indisponível.");}
    let record;
    if(kind==="image"){
@@ -1923,7 +1943,7 @@ function renderStudio(main){
     const raw=await res.blob();const blob=res.headers.get("X-Zynox-Image-Quality")==="quality"?raw:await formatImage(raw,shape);
     record={id:crypto.randomUUID(),role:"assistant",blob,format:shape,quality:profile,created:Math.max(Date.now(),created+1)};history.push({role:"user",content:message},{role:"assistant",content:"[Imagem gerada]"});if(history.length>8)history.splice(0,history.length-8);
    }else{let answer;if(res.headers.get("Content-Type")?.startsWith("application/x-ndjson")){answer=await globalThis.ZynoxChatStream.read(res,text=>{if(!box.isConnected)return;if(!live){live=addMessage("studio-assistant","");live.classList.add("studio-streaming");status.textContent="ZYNOX AI está escrevendo...";}const nearBottom=chat.scrollHeight-chat.scrollTop-chat.clientHeight<100;live.querySelector("p").textContent=text;if(nearBottom)chat.scrollTop=chat.scrollHeight;});}else{const data=await res.json();if(data.type!=="ideas"||typeof data.text!=="string")throw Error("Resposta inesperada.");answer=data.text;}record={id:crypto.randomUUID(),role:"assistant",content:answer,created:Math.max(Date.now(),created+1)};history.push({role:"user",content:message},{role:"assistant",content:answer});if(history.length>8)history.splice(0,history.length-8);}
-   if(box.isConnected){if(live){live.querySelector("p").textContent=record.content;live.classList.remove("studio-streaming");}else renderRecord(record);}
+   if(box.isConnected){if(live){live.querySelector("p").textContent=record.content;live.classList.remove("studio-streaming");records.push(record);messageActions(live,record);}else renderRecord(record);}
    await persist(currentThread,record,currentTitle);
    if(!box.isConnected)return;
    if(kind==="image")choose("ideas");tools.open=false;chat.scrollTop=chat.scrollHeight;status.textContent="Resposta concluída em "+((performance.now()-started)/1000).toLocaleString("pt-BR",{maximumFractionDigits:1})+" s.";

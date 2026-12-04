@@ -7,6 +7,7 @@
   list:account=>tx(account,["threads"],"readonly",(t,set)=>{const r=t.objectStore("threads").index("account").getAll(account);r.onsuccess=()=>set(r.result.sort((a,b)=>b.updated-a.updated));}),
   messages:(account,thread)=>tx(account,["messages"],"readonly",(t,set)=>{const r=t.objectStore("messages").index("thread").getAll([account,thread]);r.onsuccess=()=>set(r.result.sort(order));}),
   append:(account,thread,message,title)=>tx(account,["threads","messages"],"readwrite",(t)=>{const s=t.objectStore("threads"),r=s.get([account,thread]);r.onsuccess=()=>{const existing=r.result;s.put({account,id:thread,title:existing?.title||title.slice(0,65)||"Nova conversa",updated:Math.max(existing?.updated||0,message.created)});t.objectStore("messages").put({...message,account,thread});};}),
+  fork:(account,thread,rows,title)=>tx(account,["threads","messages"],"readwrite",t=>{t.objectStore("threads").add({account,id:thread,title:title.slice(0,65)||"Nova versão",updated:Date.now()});for(const row of rows)t.objectStore("messages").add({...row,account,thread});}),
   remove:(account,thread)=>tx(account,["threads","messages"],"readwrite",t=>{t.objectStore("threads").delete([account,thread]);const r=t.objectStore("messages").index("thread").openCursor(IDBKeyRange.only([account,thread]));r.onsuccess=()=>{const c=r.result;if(c){c.delete();c.continue();}};})
  };
 })();
