@@ -22,15 +22,16 @@ export class ImagePolicyError extends Error{}
 export async function generateImage(ai,input,moderate){
  const quality=imageQuality(input.quality);if(!quality||!Object.hasOwn(imageFormats,input.format))throw Error("invalid image options");
  let enhanced="";
- if(quality==="quality"){enhanced=await enhanceImagePrompt(ai,input);}
- const prompt=buildImagePrompt(input,enhanced);
+ if(quality==="quality"&&!input.attachment){enhanced=await enhanceImagePrompt(ai,input);}
+ const prompt=input.attachment?"Edit reference image 0 according to the user request. Preserve all unrelated details, composition, subjects, identity, and exact existing lettering unless explicitly requested otherwise. Return one finished image. Requested edit: "+input.prompt:buildImagePrompt(input,enhanced);
  // The original request is moderated by callers; verify the actual expanded prompt too.
  if(enhanced&&(!moderate||!await moderate(ai,prompt)))throw new ImagePolicyError("image prompt rejected");
  let result;
- if(quality==="fast")result=await ai.run(imageModels.fast,{prompt,steps:8});
+ if(quality==="fast"&&!input.attachment)result=await ai.run(imageModels.fast,{prompt,steps:8});
  else {
   const [width,height]=imageFormats[input.format].size,form=new FormData();
   form.set("prompt",prompt);form.set("width",String(width));form.set("height",String(height));form.set("steps","20");
+  if(input.attachment)form.set("input_image_0",new Blob([input.attachment.bytes],{type:input.attachment.mime}),input.attachment.mime==="image/png"?"reference.png":"reference.jpg");
   const serialized=new Response(form);
   result=await ai.run(imageModels.quality,{multipart:{body:serialized.body,contentType:serialized.headers.get("content-type")}});
  }
