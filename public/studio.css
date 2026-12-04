@@ -45,3 +45,5 @@ body.zynox-chat-mode .studio-chat{touch-action:pan-y;-webkit-overflow-scrolling:
 }
 
 .zynox-attachment{display:flex;align-items:center;gap:8px;padding:6px 12px;background:#15121c;border-radius:12px;margin:4px 0;min-width:0}.zynox-attachment[hidden]{display:none}.zynox-attachment img{width:48px;height:48px;object-fit:cover;border-radius:7px}.zynox-attachment small{flex:1;min-width:0}.zynox-attachment button{font-size:12px}.studio-user .studio-art{max-width:min(220px,100%);max-height:220px;object-fit:contain;margin-bottom:6px}
+
+.studio-streaming p::after{content:"";display:inline-block;width:7px;height:1em;vertical-align:-.1em;margin-left:3px;background:#a855f7;border-radius:2px;animation:zynox-stream-blink .8s steps(2,start) infinite}@keyframes zynox-stream-blink{to{opacity:.15}}@media(prefers-reduced-motion:reduce){.studio-streaming p::after{animation:none}}
