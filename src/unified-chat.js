@@ -1,5 +1,5 @@
 import "../public/chat-agent.js";
-import {validStoreId,storeSnapshot,storeContext} from "./chat-store.js";
+import {validStoreId,storeSnapshot,storeContext,storeAnalytics} from "./chat-store.js";
 import {fileFormats,parseFileOutput,fileInstruction} from "./chat-file.js";
 import {parseDocument,documentContext} from "./chat-document.js";
 import {publicSearch,searchQuery,searchContext} from "./chat-search.js";
@@ -42,7 +42,7 @@ export async function generateWorkersAI(ai,input){
  if(input.stream&&typeof r?.body?.getReader==="function")return moderatedTextStream(r.body,text=>moderateStudio(ai,text));
  const value=r?.choices?.[0]?.message?.content??r?.response;
  const text=typeof value==="string"?value.trim():"";if(!text)throw Error("empty response");
- return json({type:"ideas",text:text.slice(0,8000),...(input.storeSnapshot?{storeSource:{name:input.storeSnapshot.store,from:input.storeSnapshot.from,to:input.storeSnapshot.to,inventoryPartial:input.storeSnapshot.inventoryPartial}}:{}),...(input.searchResult?{sources:input.searchResult.sources.map(({title,url})=>({title,url})),searchProvider:input.searchResult.provider}:{})});
+ return json({type:"ideas",text:text.slice(0,8000),...(input.storeSnapshot?{storeSource:{name:input.storeSnapshot.store,from:input.storeSnapshot.from,to:input.storeSnapshot.to,inventoryPartial:input.storeSnapshot.inventoryPartial},storeAnalytics:storeAnalytics(input.storeSnapshot)}:{}),...(input.searchResult?{sources:input.searchResult.sources.map(({title,url})=>({title,url})),searchProvider:input.searchResult.provider}:{})});
 }
 export function providerQuotaError(e){return /(?:\b3036\b|daily free allocation|daily.*(?:quota|limit)|neurons.*(?:limit|exceed)|\b429\b)/i.test(String(e?.message||e))||e?.status===429||e?.code===3036;}
 export async function unifiedChat(request,env){
