@@ -1399,61 +1399,109 @@ function navigate(page) {
   }
 
   if (page === "bot") {
-    const box=panel("Meu bot","Conecte o bot que você criou no Discord Developer e personalize seu perfil.");
-    box.classList.add("zynox-bot-panel");
-    const hero=node("div",undefined,"zynox-bot-hero");
-    const symbol=node("img");symbol.src="/zynox-logo.svg";symbol.alt="ZYNOX";symbol.width=84;symbol.height=84;
-    hero.append(symbol,node("div","SEU BOT + ZYNOX","zynox-bot-name"),node("p","Seu bot, sua identidade. A ZYNOX fornece o painel de gerenciamento."));
-    box.append(hero);
-    const info=node("p","Crie sua aplicação em discord.com/developers/applications, adicione o bot ao servidor e conecte o token abaixo. Nunca compartilhe o token em mensagens ou prints.");
-    const guide=node("a","Abrir Discord Developer Portal","control-button");
-    guide.href="https://discord.com/developers/applications";guide.target="_blank";guide.rel="noopener noreferrer";
-    const storeSelect=select([["","Selecione o servidor"]]);
-    const token=input("Cole o token do seu bot");token.type="password";token.autocomplete="off";
-    const connection=node("p","Selecione um servidor para verificar a conexão.");
-    const profile=node("div");
-    box.append(info,guide,field("Servidor",storeSelect),field("Token do bot",token),button("Conectar meu bot",async()=>{
-      if(!storeSelect.value)throw Error("Selecione o servidor.");
-      if(!token.value.trim())throw Error("Informe o token do bot.");
-      await api("/api/custom-bot/connect",{store_id:storeSelect.value,token:token.value.trim()});
-      token.value="";await refresh();toast("Token validado e protegido.",true);
-    }),connection,profile);
-    main.append(box);
-    async function refresh(){
-      profile.replaceChildren();
-      if(!storeSelect.value){connection.textContent="Selecione um servidor.";return;}
-      const id=storeSelect.value;const result=await api("/api/custom-bot/status?store="+encodeURIComponent(id));if(storeSelect.value!==id)return;
-      connection.textContent=result.connected?"Bot conectado: "+result.bot.name+" · Aplicação "+result.bot.application_id:"Nenhum bot próprio conectado a este servidor.";
-      if(!result.connected)return;
-      const note=node("p","O token fica criptografado no servidor. Para receber interações do Discord, configure o endereço abaixo no Discord Developer. Mantenha esse endpoint configurado: ele recebe as interações de vendas e comandos. A presença online é opcional.");
-      const endpoint=input("URL de interações");endpoint.value=result.bot.interactions_url;endpoint.readOnly=true;
-      profile.append(node("h3","Personalização do perfil"),note,field("Interactions Endpoint URL",endpoint),button("Copiar URL",()=>navigator.clipboard.writeText(endpoint.value)));
-      for(const kind of ["avatar","banner"]){
-        const picker=node("input");picker.type="file";picker.accept="image/png,image/jpeg,image/gif,image/webp";
-        profile.append(field(kind==="avatar"?"Foto de perfil (até 1 MB)":"Banner (até 1 MB)",picker),button(kind==="avatar"?"Atualizar foto do bot":"Atualizar banner do bot",async()=>{
-          const file=picker.files?.[0];if(!file)throw Error("Escolha uma imagem.");if(file.size>1024*1024)throw Error("A imagem deve ter no máximo 1 MB.");
-          const image=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error("Falha ao ler imagem."));reader.readAsDataURL(file);});
-          await api("/api/custom-bot/profile",{store_id:id,kind,image});toast("Imagem atualizada no Discord.",true);
-        }));
-      }
-      const bio=node("textarea");bio.placeholder="Descrição da aplicação no Discord";bio.maxLength=400;bio.rows=3;
-      profile.append(field("Biografia / descrição",bio),button("Salvar biografia",async()=>{await api("/api/custom-bot/profile",{store_id:id,kind:"bio",description:bio.value});toast("Descrição atualizada.",true);}));
-      const nickname=input("Apelido neste servidor");nickname.maxLength=32;
-      profile.append(field("Apelido do bot",nickname),button("Salvar apelido",async()=>{await api("/api/custom-bot/profile",{store_id:id,kind:"nickname",nickname:nickname.value});toast("Apelido atualizado.",true);}));
-      const advanced=node("div",undefined,"control-item"),diagnostic=node("p","Consultando diagnóstico..."),presence=select([["online","Online"],["idle","Ausente"],["dnd","Não perturbe"],["invisible","Invisível"]]),activityType=select([["0","Jogando"],["2","Ouvindo"],["3","Assistindo"],["5","Competindo"]]),activity=input("Atividade do bot");activity.maxLength=100;
-      const replacement=input("Novo token do mesmo bot");replacement.type="password";replacement.autocomplete="off";
-      function describe(g){return "Gateway de presença: "+(g?.state||"indisponível")+(g?.enabled?" · ativado":" · desativado")+(g?.lastReady?" · última conexão: "+formatDate(g.lastReady):"")+(g?.lastAck?" · heartbeat: "+formatDate(g.lastAck):"");}
-      async function details(){const x=await api("/api/custom-bot/details?store="+encodeURIComponent(id));if(storeSelect.value!==id)return;diagnostic.textContent="Discord: identidade "+x.checks.identity+" · aplicação "+x.checks.application+" · servidor "+x.checks.guild_member+" | "+describe(x.gateway);if(x.nickname!==null)nickname.value=x.nickname;if(x.bio!==null)bio.value=x.bio;const p=x.gateway?.presence;if(p){presence.value=p.status;activity.value=p.activities?.[0]?.name||"";activityType.value=String(p.activities?.[0]?.type||0);}}
-      const power=async action=>{if(action!=="disable"&&!await confirmInApp("Ativar conexão de presença permanente? Ela consome a franquia de Durable Objects da Cloudflare e pode gerar cobrança em plano pago. As vendas continuam usando o endpoint HTTP."))return;const r=await api("/api/custom-bot/power",{store_id:id,action,confirm:true});diagnostic.textContent=describe(r.gateway);};
-      advanced.append(node("h3","Gerenciamento avançado"),diagnostic,button("Atualizar diagnóstico",details),node("small","Presença opcional. Desligar a presença não desliga as interações HTTP."),button("Ligar presença",()=>power("enable")),button("Desligar presença",()=>power("disable")),button("Reiniciar presença",()=>power("restart")),field("Status",presence),field("Tipo de atividade",activityType),field("Atividade",activity),button("Salvar presença",async()=>{const r=await api("/api/custom-bot/presence",{store_id:id,status:presence.value,type:Number(activityType.value),activity:activity.value});diagnostic.textContent=describe(r.gateway);}),button("Registrar comandos",async()=>{const r=await api("/api/custom-bot/commands",{store_id:id});toast(r.success?"Comandos registrados.":"Alguns comandos falharam.",r.success);}),field("Substituir token",replacement),button("Validar e substituir token",async()=>{try{await api("/api/custom-bot/replace-token",{store_id:id,token:replacement.value});toast("Token atualizado e criptografado.",true);}finally{replacement.value="";}}));profile.append(advanced);details().catch(e=>diagnostic.textContent=e.message);
+    let configuring=!!ZYNOX.botSettingsId;
+    const box=panel(configuring?"Configurar bot":"Meus bots",configuring?"Personalize o perfil do seu bot.":"Gerencie os bots conectados à ZYNOX.");
+    box.classList.add("bot-settings-compact");main.append(box);
+    const content=node("div",undefined,"bot-workspace");box.append(content);
+    const status=node("p","Carregando bots...","bot-inline-status");content.append(status);
+    const labels={online:"Online",connecting:"Conectando",offline:"Offline",unavailable:"Indisponível"};
+    const imageFile=async file=>{if(!file)return null;if(file.size>1024*1024)throw Error("Imagem de até 1 MB.");return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error("Falha ao ler imagem."));reader.readAsDataURL(file);});};
+    let generation=0;
+    function onboarding(){
+      content.replaceChildren();
+      const form=node("div",undefined,"bot-workspace");
+      const server=input("ID do servidor Discord"),token=input("Token do bot","password");server.inputMode="numeric";server.maxLength=22;token.autocomplete="off";
+      const message=node("p","Ative o modo desenvolvedor no Discord, copie o ID do servidor e cole acima.","bot-inline-status"),authorize=button("Vincular conta Discord",()=>location.href="/auth/discord/link");authorize.hidden=true;
+      const guide=node("a","Criar bot no Discord Developer","bot-subtle-link");guide.href="https://discord.com/developers/applications";guide.target="_blank";guide.rel="noopener noreferrer";
+      let validated=null,invited=false;
+      const action=button("Validar token",async()=>{
+        if(!/^\d{17,22}$/.test(server.value.trim())||!token.value.trim())throw Error("Escolha o servidor e informe o token.");
+        if(!validated){validated=await api("/api/custom-bot/validate",{guild_id:server.value.trim(),token:token.value.trim()});action.textContent="Adicionar bot";message.textContent="Token validado: "+validated.name;return;}
+        if(!invited){if(!validated.invite_url.startsWith("https://discord.com/oauth2/authorize?"))throw Error("Convite inválido.");window.open(validated.invite_url,"_blank","noopener,noreferrer");invited=true;action.textContent="Concluir conexão";message.textContent="Autorize o convite no Discord e volte para concluir.";return;}
+        const result=await api("/api/custom-bot/link",{guild_id:server.value.trim(),token:token.value.trim()});
+        if(result.needs_install){invited=false;action.textContent="Adicionar bot";message.textContent="Convite ainda não concluído.";return;}
+        token.value="";toast("Bot conectado.",true);ZYNOX.botSettingsId=result.store_id;navigate("bot");
+      });
+      const reset=()=>{validated=null;invited=false;action.textContent="Validar token";message.textContent="";};
+      server.addEventListener("input",reset);token.addEventListener("input",reset);
+      form.append(button("← Meus bots",()=>{ZYNOX.botSettingsId=null;navigate("bot");}),field("Servidor Discord",server),authorize,field("Token do bot",token),guide,message,action);
+      content.append(form);
+      api("/api/custom-bot/list").then(result=>{authorize.hidden=!result.needsDiscord;if(result.needsDiscord)message.textContent="Vincule sua conta Discord antes de continuar.";if(result.stores?.length){const known=select([["","Preencher ID de uma loja existente"],...result.stores.map(s=>[s.guild_id,s.name])]);known.addEventListener("change",()=>{if(known.value){server.value=known.value;reset();}});form.prepend(field("Loja existente (opcional)",known));}}).catch(e=>message.textContent=e.message);
     }
-    storeSelect.addEventListener("change",()=>refresh().catch(e=>connection.textContent=e.message));
-    api("/api/dashboard/summary?store=").then(data=>{
-      const stores=data.stores||[];
-      storeSelect.replaceChildren(...stores.map(st=>{const o=node("option",st.name);o.value=st.id;return o;}));
-      if(ZYNOX.store&&stores.some(st=>st.id===ZYNOX.store.id))storeSelect.value=ZYNOX.store.id;
-      if(stores.length)refresh().catch(e=>connection.textContent=e.message);
-    }).catch(e=>connection.textContent="Não foi possível carregar servidores: "+e.message);
+    async function loadSettings(id,host){
+      const version=++generation;host.replaceChildren(node("p","Consultando perfil no Discord..."));
+      if(!id)return;
+      const result=await api("/api/custom-bot/details?store="+encodeURIComponent(id));
+      if(version!==generation)return;
+      host.replaceChildren();
+      const preview=node("div",undefined,"bot-profile-preview");
+      const cover=node("div",undefined,"bot-profile-cover");
+      if(result.banner_url){const img=node("img");img.src=result.banner_url;img.alt="Banner atual";cover.append(img);}
+      const identity=node("div",undefined,"bot-profile-identity"),avatar=node("img");avatar.src=result.avatar_url||"/zynox-logo.svg";avatar.alt="Foto atual do bot";avatar.className="bot-profile-avatar";
+      const name=node("div",undefined,"bot-identity");name.append(node("strong",result.name),node("small",result.nickname===null?"Apelido não consultado":result.nickname||"Sem apelido no servidor"));
+      const state=result.gateway?.state||"unavailable";identity.append(avatar,name,node("span",labels[state]||"Não verificado","bot-presence "+state));preview.append(cover,identity);host.append(preview);const endpoint=input("Interactions Endpoint URL");endpoint.value=result.interactions_url;endpoint.readOnly=true;const setup=node("section",undefined,"bot-setting-card");setup.append(node("h3","Conexão com Discord"),node("p","Configure esta URL no Discord Developer Portal. A presença online é opcional e não substitui o endpoint."),field("Interactions Endpoint URL",endpoint),button("Copiar URL",()=>navigator.clipboard.writeText(endpoint.value)),node("small","Identidade: "+result.checks.identity+" · Aplicação: "+result.checks.application+" · Servidor: "+result.checks.guild_member));host.append(setup);
+      const power=node("section",undefined,"bot-setting-card bot-power-card");
+      const powerStatus=node("p",result.gateway?.enabled===false?"Presença permanente desativada.":"Presença permanente habilitada.");
+      const powerActions=node("div",undefined,"bot-power-actions");
+      const changePower=async action=>{
+        if(action!=="disable"&&!await confirmInApp("Ativar presença permanente? Pode consumir franquia da Cloudflare e gerar custos no plano pago. Vendas continuam pelo endpoint HTTP."))return;
+        for(const b of powerActions.querySelectorAll("button"))b.disabled=true;
+        try{
+          const response=await api("/api/custom-bot/power",{store_id:id,action,confirm:true});
+          result.gateway=response.gateway;
+          powerStatus.textContent=response.gateway.enabled===false?"Presença permanente desativada.":"Presença permanente habilitada.";
+          const badge=identity.querySelector(".bot-presence");const state=response.gateway.state;
+          badge.textContent=labels[state]||"Não verificado";badge.className="bot-presence "+state;
+          toast(action==="disable"?"Gateway desligado.":"Solicitação de conexão enviada.",true);
+        }finally{for(const b of powerActions.querySelectorAll("button"))b.disabled=false;}
+      };
+      powerActions.append(button("Ligar",()=>changePower("enable")),button("Reiniciar",()=>changePower("restart")),button("Desligar",()=>changePower("disable"),true));
+      power.append(node("h3","Controle do bot"),powerStatus,powerActions);host.append(power);
+      if(result.gateway?.reason)power.append(node("p","Diagnóstico: "+result.gateway.reason));
+      const advanced=node("details",undefined,"bot-setting-card");advanced.append(node("summary","Presença, comandos e credenciais"));
+      const presence=select([["online","Online"],["idle","Ausente"],["dnd","Não perturbe"],["invisible","Invisível"]]);presence.value=result.gateway?.presence?.status||"online";
+      const activity=input("Atividade do bot");activity.maxLength=100;activity.value=result.gateway?.presence?.activities?.[0]?.name||"";
+      const activityType=select([["0","Jogando"],["2","Ouvindo"],["3","Assistindo"],["5","Competindo"]]);activityType.value=String(result.gateway?.presence?.activities?.[0]?.type??0);
+      advanced.append(field("Presença",presence),field("Tipo de atividade",activityType),field("Atividade",activity),button("Salvar presença",async()=>{await api("/api/custom-bot/presence",{store_id:id,status:presence.value,activity:activity.value,type:Number(activityType.value)});toast("Presença configurada.",true);}),node("p","Última conexão: "+(result.gateway?.lastReady?formatDate(result.gateway.lastReady):"Não registrada")),node("p","Último heartbeat: "+(result.gateway?.lastAck?formatDate(result.gateway.lastAck):"Não registrado")),button("Registrar comandos",async()=>{const r=await api("/api/custom-bot/commands",{store_id:id});toast(r.success?"Comandos registrados.":"Alguns comandos não foram registrados.",r.success);}));
+      const replacement=input("Novo token","password");replacement.autocomplete="off";
+      advanced.append(field("Substituir token do mesmo bot",replacement),button("Substituir token",async()=>{try{await api("/api/custom-bot/replace-token",{store_id:id,token:replacement.value});toast("Token substituído.",true);}finally{replacement.value="";}}));host.append(advanced);
+
+
+      const grid=node("div",undefined,"bot-settings-grid"),pickers={};
+      for(const kind of ["avatar","banner"]){
+        const card=node("section",undefined,"bot-setting-card"),picker=node("input");picker.type="file";picker.accept="image/png,image/jpeg,image/gif,image/webp";picker.setAttribute("aria-label",kind==="avatar"?"Nova foto":"Novo banner");pickers[kind]=picker;
+        card.append(node("h3",kind==="avatar"?"Foto de perfil":"Banner"),node("p","Até 1 MB"),picker);grid.append(card);
+      }
+      const bio=node("textarea");bio.value=result.bio??"";bio.maxLength=400;bio.rows=3;
+      const nick=input("Apelido neste servidor");nick.value=result.nickname??"";nick.maxLength=32;
+      const bioCard=node("section",undefined,"bot-setting-card"),nickCard=node("section",undefined,"bot-setting-card");
+      bioCard.append(field("Biografia",bio));nickCard.append(field("Apelido",nick));grid.append(bioCard,nickCard);host.append(grid);
+      const feedback=node("p",Object.values(result.checks).some(x=>x!==200)?"Consulta parcial do Discord; confira os campos antes de salvar.":"","bot-inline-status");feedback.setAttribute("role","status");
+      const save=button("Salvar",async()=>{
+        const changes={};if(bio.value!==(result.bio??""))changes.bio=bio.value;if(nick.value!==(result.nickname??""))changes.nickname=nick.value;
+        for(const kind of ["avatar","banner"]){const file=pickers[kind].files?.[0];if(file)changes[kind]=await imageFile(file);}
+        if(!Object.keys(changes).length){feedback.textContent="Nenhuma alteração.";return;}
+        const response=await api("/api/custom-bot/save",{store_id:id,changes});
+        if(!response.success){const failed=Object.entries(response.results).filter(([,r])=>!r.ok).map(([k,r])=>({avatar:"Foto",banner:"Banner",bio:"Biografia",nickname:"Apelido"}[k]+" (HTTP "+r.status+")"));feedback.textContent="Falha em: "+failed.join(", ")+". As demais alterações podem ter sido salvas.";for(const [k,r] of Object.entries(response.results)){if(!r.ok)continue;if(k==="bio")result.bio=changes.bio;if(k==="nickname")result.nickname=changes.nickname;if(pickers[k])pickers[k].value="";}return;}
+        toast("Alterações salvas.",true);if(version===generation)await loadSettings(id,host);
+      });
+      save.classList.add("bot-save-all");host.append(feedback,save);
+    }
+    api("/api/custom-bot/list").then(({bots})=>{
+      content.replaceChildren();
+      if(!configuring){
+        const list=node("div",undefined,"bot-list");
+        for(const bot of bots){const card=node("article",undefined,"bot-list-item"),identity=node("div",undefined,"bot-identity");identity.append(node("strong",bot.name),node("small",bot.store_name));card.append(identity,button("Configurar",()=>{ZYNOX.botSettingsId=bot.store_id;navigate("bot");}));list.append(card);}
+        if(!bots.length)list.append(node("p","Nenhum bot conectado."));
+        content.append(list,button("+ Conectar outro bot",onboarding));return;
+      }
+      if(!bots.length){ZYNOX.botSettingsId=null;onboarding();return;}
+      const selector=select(bots.map(b=>[b.store_id,b.name+" · "+b.store_name])),host=node("div",undefined,"bot-workspace");
+      if(bots.some(b=>b.store_id===ZYNOX.botSettingsId))selector.value=ZYNOX.botSettingsId;
+      else if(bots.some(b=>b.store_id===ZYNOX.store?.id))selector.value=ZYNOX.store.id;
+      const load=()=>{ZYNOX.botSettingsId=selector.value;loadSettings(selector.value,host).catch(e=>host.replaceChildren(node("p",e.message)));};
+      selector.addEventListener("change",load);content.append(button("← Meus bots",()=>{ZYNOX.botSettingsId=null;navigate("bot");}),field("Bot conectado",selector),host);load();
+    }).catch(e=>status.textContent=e.message);
     return;
   }
 

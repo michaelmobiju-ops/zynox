@@ -24,6 +24,13 @@ async function discord(token,path,options={}){
  const data=await response.json().catch(()=>({}));
  return {ok:response.ok,status:response.status,data};
 }
+export function canManageGuild(guild,member,userId){
+ if(!guild||!member||!userId||!Array.isArray(guild.roles)||!Array.isArray(member.roles))return false;
+ if(guild.owner_id===userId)return true;
+ try{const roles=new Set([guild.id,...member.roles]);const permissions=guild.roles.reduce((n,r)=>roles.has(r.id)?n|BigInt(r.permissions):n,0n);return (permissions&40n)!==0n;}catch{return false;}
+}
+export function botInvite(app,guild){if(!/^\d{17,22}$/.test(app)||!/^\d{17,22}$/.test(guild))return null;return "https://discord.com/oauth2/authorize?"+new URLSearchParams({client_id:app,guild_id:guild,scope:"bot applications.commands",permissions:"117776",disable_guild_select:"true"}).toString();}
+
 export async function customBots(request,env){
  const url=new URL(request.url);
  const user=await getSession(request,env);
@@ -32,6 +39,36 @@ export async function customBots(request,env){
  if(!["GET","POST"].includes(request.method))return fail("Método não permitido.",405);
  if(request.method==="POST"&&request.headers.get("Origin")!==url.origin)return fail("Origem não autorizada.",403);
  let body={};if(request.method==="POST"){try{body=await request.json()}catch{return fail("JSON inválido.");}}
+ if(request.method==="GET"&&url.pathname==="/api/custom-bot/list"){
+  const bots=(await env.DB.prepare("SELECT c.store_id,c.application_id,c.bot_name AS name,s.name AS store_name FROM custom_bots c JOIN stores s ON s.id=c.store_id WHERE s.owner_id=? ORDER BY c.bot_name").bind(user.id).all()).results;
+  const stores=(await env.DB.prepare("SELECT id,name,guild_id FROM stores WHERE owner_id=? ORDER BY name").bind(user.id).all()).results;
+  return respond({bots,stores,needsDiscord:!user.discord_id});
+ }
+ if(request.method==="POST"&&["/api/custom-bot/validate","/api/custom-bot/link"].includes(url.pathname)){
+  const guildId=String(body.guild_id||""),token=typeof body.token==="string"?body.token.trim():"";
+  if(!user.discord_id||!/^\d{17,22}$/.test(guildId)||token.length<40||token.length>300||!/^[A-Za-z0-9._-]+$/.test(token))return fail("Vincule sua conta Discord e informe servidor e token válidos.");
+  const existing=await env.DB.prepare("SELECT id,owner_id FROM stores WHERE guild_id=?").bind(guildId).first();
+  if(existing&&existing.owner_id!==user.id)return fail("Servidor indisponível.",403);
+  const [identity,app]=await Promise.all([discord(token,"/users/@me"),discord(token,"/oauth2/applications/@me")]);
+  if(!identity.ok||!identity.data.bot||!app.ok||!/^\d{17,22}$/.test(String(app.data.id))||!/^\d{17,22}$/.test(String(identity.data.id))||!/^[a-f0-9]{64}$/i.test(app.data.verify_key||""))return fail("Token ou aplicação inválida.",403);
+  if(String(app.data.id)===String(env.DISCORD_CLIENT_ID))return fail("A aplicação principal da ZYNOX não pode ser vinculada como bot próprio.",403);
+  const invite=botInvite(String(app.data.id),guildId);
+  if(url.pathname.endsWith("/validate"))return respond({name:identity.data.username,invite_url:invite});
+  const [guild,member]=await Promise.all([discord(token,"/guilds/"+guildId),discord(token,"/guilds/"+guildId+"/members/"+user.discord_id)]);
+  if(!guild.ok&&(guild.status===403||guild.status===404))return respond({success:false,needs_install:true,invite_url:invite});
+  if(!guild.ok||!member.ok||guild.data.id!==guildId||!canManageGuild(guild.data,member.data,user.discord_id))return fail("Não foi possível verificar suas permissões de gerenciamento no servidor.",403);
+  if(existing){const linked=await env.DB.prepare("SELECT application_id FROM custom_bots WHERE store_id=?").bind(existing.id).first();if(linked&&linked.application_id!==app.data.id)return fail("A loja já possui outro bot conectado.",409);}
+  const duplicate=await env.DB.prepare("SELECT store_id FROM custom_bots WHERE application_id=?").bind(app.data.id).first();
+  if(duplicate&&duplicate.store_id!==existing?.id)return fail("Este bot já está conectado a outra loja.",409);
+  const storeId=existing?.id||crypto.randomUUID(),cipher=await seal(env,token);
+  try{await env.DB.batch([
+   ...(!existing?[env.DB.prepare("INSERT INTO stores(id,owner_id,name,guild_id) VALUES(?,?,?,?) ON CONFLICT(guild_id) DO NOTHING").bind(storeId,user.id,String(guild.data.name||"Servidor").slice(0,100),guildId)]:[]),
+   env.DB.prepare("INSERT INTO custom_bots(store_id,application_id,bot_user_id,public_key,token_cipher,bot_name) SELECT id,?,?,?,?,? FROM stores WHERE id=? AND owner_id=? AND guild_id=? ON CONFLICT(store_id) DO UPDATE SET token_cipher=excluded.token_cipher,public_key=excluded.public_key,bot_name=excluded.bot_name,updated_at=CURRENT_TIMESTAMP WHERE custom_bots.application_id=excluded.application_id AND custom_bots.bot_user_id=excluded.bot_user_id").bind(app.data.id,identity.data.id,app.data.verify_key,cipher,identity.data.username||"Bot",storeId,user.id,guildId)
+  ]);}catch(e){if(String(e).includes("plan_store_quota"))return fail("Limite de lojas do plano atingido.",409);return fail("Não foi possível vincular o bot. Confira se o servidor ou aplicação já está em uso.",409);}
+  const linked=await env.DB.prepare("SELECT c.application_id FROM custom_bots c JOIN stores s ON s.id=c.store_id WHERE s.id=? AND s.owner_id=? AND s.guild_id=?").bind(storeId,user.id,guildId).first();
+  if(linked?.application_id!==app.data.id)return fail("Não foi possível concluir o vínculo.",409);
+  return respond({success:true,store_id:storeId,interactions_url:url.origin+"/discord/interactions/"+app.data.id});
+ }
  const storeId=String(body.store_id||url.searchParams.get("store")||"");
  const store=await env.DB.prepare("SELECT id,guild_id FROM stores WHERE id=? AND owner_id=?").bind(storeId,user.id).first();
  if(!store)return fail("Servidor não encontrado ou sem permissão.",404);
@@ -74,6 +111,17 @@ export async function customBots(request,env){
   const r=await env.DB.prepare("UPDATE custom_bots SET token_cipher=?,updated_at=CURRENT_TIMESTAMP WHERE store_id=? AND application_id=?").bind(await seal(env,token),storeId,current.application_id).run();
   if(!r.meta.changes)return fail("Bot alterado. Atualize a página.",409);
   const state=await startGateway(env,storeId,"status");return respond({success:true,gateway:state.enabled?await startGateway(env,storeId,"restart"):state});
+ }
+ if(url.pathname==="/api/custom-bot/save"&&request.method==="POST"){
+  if(!current)return fail("Bot não encontrado.",404);
+  const changes=body.changes,allowed=["avatar","banner","bio","nickname"];
+  if(!changes||typeof changes!=="object"||Array.isArray(changes)||!Object.keys(changes).length||Object.keys(changes).some(k=>!allowed.includes(k)))return fail("Alterações inválidas.");
+  for(const k of ["avatar","banner"])if(k in changes&&(typeof changes[k]!=="string"||changes[k].length>1400000||!/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(changes[k])))return fail("Imagem inválida ou superior a 1 MB.");
+  if("bio" in changes&&(typeof changes.bio!=="string"||changes.bio.length>400))return fail("Biografia inválida.");
+  if("nickname" in changes&&(typeof changes.nickname!=="string"||changes.nickname.length>32||/[\r\n]/.test(changes.nickname)))return fail("Apelido inválido.");
+  const token=await customBotToken(env,current),results={};
+  for(const k of allowed){if(!(k in changes))continue;const path=k==="bio"?"/applications/@me":k==="nickname"?"/guilds/"+store.guild_id+"/members/@me":"/users/@me",data=k==="bio"?{description:changes[k]}:k==="nickname"?{nick:changes[k].trim()||null}:{[k]:changes[k]};try{const r=await discord(token,path,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});results[k]={ok:r.ok,status:r.status};}catch{results[k]={ok:false,status:0};}}
+  return respond({success:Object.values(results).every(r=>r.ok),results});
  }
  if(request.method==="GET")return respond({connected:!!current,bot:current?{application_id:current.application_id,bot_user_id:current.bot_user_id,name:current.bot_name,interactions_url:url.origin+"/discord/interactions/"+current.application_id}:null});
  if(url.pathname==="/api/custom-bot/connect"){

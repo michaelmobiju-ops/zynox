@@ -36,3 +36,7 @@ Após confirmação manual pelo painel (EndToEndId válido e ambas as atualizaç
 ## Etapa 5A — gerenciamento avançado de bots
 
 Portados diagnósticos REST, apelido com token da própria loja, presença opt-in, atividade, comandos e substituição segura do token do mesmo bot. Gateway de presença usa Durable Object SQLite e inicia apenas após confirmação do proprietário; GET de status não inicia conexão. O endpoint HTTP oficial continua responsável por todas as interações. Desligar presença não desativa vendas. Conexão permanente consome franquia e pode gerar cobrança no plano pago; não ativar automaticamente. A migração de classe gateway-v1 ocorre no deploy do Worker, não é migração D1. Não portados ainda: onboarding sem loja, desconexão definitiva, roteamento de todos os anúncios e personalização visual completa. Testar conexão real em Cloudflare antes de declarar produção pronta.
+
+## Etapa 5B — painel compacto e onboarding
+
+Portados lista de bots, perfil com banner e avatar, cartões de configuração e salvamento conjunto com resultados parciais, registro de comandos e presença opt-in. Novo vínculo aceita ID Discord de servidor novo ou loja existente; valida token antes do convite, revalida permissões reais do usuário após instalar, respeita proprietário e triggers de limite de plano. Não liga presença automaticamente. O endpoint de interações deve ser configurado no Developer Portal. A desconexão definitiva continua pendente para não invalidar anúncios e entregas antigos. Não há migração D1 adicional.
