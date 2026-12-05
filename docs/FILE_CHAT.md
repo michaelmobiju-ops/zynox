@@ -1,0 +1,3 @@
+# Criação de arquivos
+
+No chat, toque em +, selecione o formato e Criar arquivo. O modelo retorna conteúdo estruturado, validado e moderado no servidor. O navegador monta o arquivo real e oferece download; o histórico salva o conteúdo localmente. PDF usa fonte Helvetica/WinAnsi (português e caracteres latinos; outros símbolos podem aparecer como ?). DOCX e XLSX são pacotes Office Open XML simples, sem macros, fórmulas, gráficos ou layout complexo. CSV usa ponto e vírgula e neutraliza fórmulas. TXT, MD, JS, PY, HTML, CSS e JSON são baixados como conteúdo, nunca executados no chat. Limites: 16.000 caracteres, planilhas até 100 linhas e 20 colunas; a geração está sujeita ao limite de tokens e cotas do modelo. Sem API de conversão paga.
