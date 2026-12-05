@@ -5,7 +5,7 @@ export async function deliveryCenter(request,env,store,body,{deliverOrder=delive
  const url=new URL(request.url);
  if(request.method==="GET"&&url.pathname==="/api/commerce/deliveries"){
   const stats=await env.DB.prepare("SELECT count(CASE WHEN status='paid' THEN 1 END) AS pending,count(CASE WHEN status='delivering' THEN 1 END) AS review,count(CASE WHEN status='delivered' THEN 1 END) AS delivered FROM orders WHERE store_id=?").bind(store.id).first();
-  const rows=(await env.DB.prepare("SELECT o.id,o.status,o.quantity,o.paid_at,o.delivered_at,p.name AS product_name,v.name AS variant_name,c.username,CASE WHEN o.status='paid' AND o.delivered_at IS NULL AND o.quantity=1 AND "+confirmed+" THEN 1 ELSE 0 END AS can_retry FROM orders o JOIN variants v ON v.id=o.variant_id JOIN products p ON p.id=v.product_id JOIN customers c ON c.id=o.customer_id WHERE o.store_id=? AND o.status IN ('paid','delivering','delivered') ORDER BY o.paid_at DESC,o.id LIMIT 100").bind(store.id).all()).results;
+  const rows=(await env.DB.prepare("SELECT o.id,o.status,o.quantity,o.paid_at,o.delivered_at,p.name AS product_name,v.name AS variant_name,c.username,CASE WHEN o.status='paid' AND o.delivered_at IS NULL AND o.quantity BETWEEN 1 AND 10 AND "+confirmed+" THEN 1 ELSE 0 END AS can_retry FROM orders o JOIN variants v ON v.id=o.variant_id JOIN products p ON p.id=v.product_id JOIN customers c ON c.id=o.customer_id WHERE o.store_id=? AND o.status IN ('paid','delivering','delivered') ORDER BY o.paid_at DESC,o.id LIMIT 100").bind(store.id).all()).results;
   return json({stats,rows});
  }
  if(request.method==="POST"&&url.pathname==="/api/commerce/deliveries/retry"){
@@ -13,7 +13,7 @@ export async function deliveryCenter(request,env,store,body,{deliverOrder=delive
   if(!id||id.length>128)return json({error:"Pedido inválido."},400);
   const row=await env.DB.prepare("SELECT o.id,o.status,o.quantity,o.delivered_at,"+confirmed+" AS confirmed FROM orders o WHERE o.id=? AND o.store_id=?").bind(id,store.id).first();
   if(!row)return json({error:"Pedido não encontrado."},404);
-  if(row.status!=="paid"||row.delivered_at||row.quantity!==1||!row.confirmed)return json({error:"Pedido não elegível para reenvio seguro."},409);
+  if(row.status!=="paid"||row.delivered_at||(!Number.isInteger(row.quantity)||row.quantity<1||row.quantity>10)||!row.confirmed)return json({error:"Pedido não elegível para reenvio seguro."},409);
   let result;try{result=await deliverOrder(env,id);}catch{console.warn("manual_delivery_retry_failed",{order_id:id});return json({error:"Não foi possível concluir a entrega."},502);}
   return json({delivery:result});
  }

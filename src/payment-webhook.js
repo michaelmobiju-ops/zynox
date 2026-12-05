@@ -1,3 +1,4 @@
+import {completeAllocation,receiptBody} from "./checkout-quantity.js";
 import {getBranding} from "./branding.js";
 import {botTokenForStore} from "./custom-bots.js";
 import {announceSale} from "./sale-notifications.js";
@@ -10,15 +11,15 @@ export async function decryptStock(value,variantId,secret){
  return new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:hex(ivHex),additionalData:new TextEncoder().encode(variantId)},key,hex(cipherHex)));
 }
 export async function deliver(env,orderId){
- const order=await env.DB.prepare("SELECT o.*,c.discord_id,v.id variant_id,v.infinite_stock,p.name product_name,v.name variant_name FROM orders o JOIN customers c ON c.id=o.customer_id JOIN variants v ON v.id=o.variant_id JOIN products p ON p.id=v.product_id WHERE o.id=?").bind(orderId).first();
+ const order=await env.DB.prepare("SELECT o.*,c.discord_id,v.id variant_id,v.infinite_stock,p.name product_name,v.name variant_name FROM orders o JOIN customers c ON c.id=o.customer_id AND c.store_id=o.store_id JOIN variants v ON v.id=o.variant_id JOIN products p ON p.id=v.product_id AND p.store_id=o.store_id WHERE o.id=?").bind(orderId).first();
  if(!order)return "pending";
  if(order.status==="delivered"||order.delivered_at)return "delivered";
  if(order.status!=="paid"||!env.STOCK_ENCRYPTION_KEY)return "pending";
  const botToken=await botTokenForStore(env,order.store_id);
  if(!botToken)return "pending";
- const item=await env.DB.prepare("SELECT s.id,s.key_encrypted FROM order_stock os JOIN stock s ON s.id=os.stock_id WHERE os.order_id=? AND s.variant_id=? AND s.status=? LIMIT 1").bind(orderId,order.variant_id,order.infinite_stock?"available":"reserved").first();
- if(!item)return "pending";
- const value=await decryptStock(item.key_encrypted,order.variant_id,env.STOCK_ENCRYPTION_KEY);
+ const items=(await env.DB.prepare("SELECT s.id,s.key_encrypted FROM order_stock os JOIN stock s ON s.id=os.stock_id WHERE os.order_id=? AND s.variant_id=? AND s.status=? ORDER BY s.id LIMIT 11").bind(orderId,order.variant_id,order.infinite_stock?"available":"reserved").all()).results;
+ if(!completeAllocation(items,Number(order.quantity),!!order.infinite_stock))return "pending";
+ const values=await Promise.all(items.map(item=>decryptStock(item.key_encrypted,order.variant_id,env.STOCK_ENCRYPTION_KEY)));
  const brand=await getBranding(env,order.store_id);
  const nonce=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(orderId))),b=>b.toString(16).padStart(2,"0")).join("").slice(0,25);
  const lock=await env.DB.prepare("UPDATE orders SET status='delivering' WHERE id=? AND status='paid' AND delivered_at IS NULL").bind(orderId).run();
@@ -31,11 +32,13 @@ export async function deliver(env,orderId){
   if(!dm.ok){await release();return "pending";}
   const channel=await dm.json();
   if(!channel.id){await release();return "pending";}
+  const receipt=receiptBody(order,brand,values,nonce);let sendHeaders=headers,body=JSON.stringify(receipt.payload);
+  if(receipt.attachment){body=new FormData();body.append("payload_json",JSON.stringify(receipt.payload));body.append("files[0]",new Blob([receipt.keys],{type:"text/plain"}),"keys.txt");sendHeaders={Authorization:"Bot "+botToken};}
   messageAttempted=true;
-  const sent=await fetch("https://discord.com/api/v10/channels/"+channel.id+"/messages",{method:"POST",headers,body:JSON.stringify({content:(brand?.delivery_message||"Pagamento confirmado!")+"\nProduto: "+order.product_name+" — "+order.variant_name+"\nSua key: "+value+(brand?.footer?"\n"+brand.footer:""),nonce,enforce_nonce:true,allowed_mentions:{parse:[]}}),signal:AbortSignal.timeout(8000)});
+  const sent=await fetch("https://discord.com/api/v10/channels/"+channel.id+"/messages",{method:"POST",headers:sendHeaders,body,signal:AbortSignal.timeout(8000)});
   if(!sent.ok){if(sent.status<500)await release();return "pending";}
   const batch=[];
-  if(!order.infinite_stock)batch.push(env.DB.prepare("UPDATE stock SET status='sold',reserved_until=NULL WHERE id=? AND status='reserved'").bind(item.id));
+  if(!order.infinite_stock)for(const item of items)batch.push(env.DB.prepare("UPDATE stock SET status='sold',reserved_until=NULL WHERE id=? AND status='reserved'").bind(item.id));
   batch.push(env.DB.prepare("UPDATE orders SET delivered_at=datetime('now'),status='delivered' WHERE id=? AND status='delivering'").bind(orderId));
   await env.DB.batch(batch);
   return "delivered";

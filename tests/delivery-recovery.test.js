@@ -9,7 +9,7 @@ test("recovery selects only verified paid orders and isolates failures",async()=
  assert.deepEqual(ids,["a","b","c"]);
  assert.deepEqual(result,{selected:3,delivered:1,pending:1,errors:1});
  assert.match(sql,/o\.status='paid'/);
- assert.match(sql,/o\.quantity=1/);
+ assert.match(sql,/o\.quantity BETWEEN 1 AND 10/);
  assert.match(sql,/m\.status='confirmed'/);
  assert.match(sql,/p\.status='paid'/);
  assert.match(sql,/LIMIT 10/);
