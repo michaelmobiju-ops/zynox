@@ -1,19 +1,24 @@
+import {cartBot,checkPrivateCart,openPrivateCart,closePrivateCart} from "./private-cart.js";
 import {checkoutRef,quantityLimit} from "./checkout-quantity.js";
 import {shieldCheck,shieldEvent} from "./shield.js";
 export async function cart(interaction,env){
  const reply=(content,components=[])=>({type:4,data:{content,components,flags:64,allowed_mentions:{parse:[]}}});
  const custom=interaction.data?.custom_id||"";
- const action=["buy:","choose:","quantity:","checkout:","coupon:","coupon-submit:"].find(x=>custom.startsWith(x));
+ const action=["buy:","choose:","quantity:","checkout:","coupon:","coupon-submit:","close-cart:"].find(x=>custom.startsWith(x));
  if(!action)return null;
  const raw=custom.slice(action.length),parsed=action==="checkout:"?checkoutRef(raw):{id:raw,quantity:1};if(!parsed)return reply("Quantidade inválida.");
  const ref=parsed.id,quantity=parsed.quantity;
  const variantRef=["quantity:","checkout:","coupon:","coupon-submit:"].includes(action)?await env.DB.prepare("SELECT product_id FROM variants WHERE id=?").bind(ref).first():null;
  const productId=variantRef?.product_id||ref;
- const p=await env.DB.prepare("SELECT p.*,s.guild_id FROM products p JOIN stores s ON s.id=p.store_id WHERE p.id=? AND p.status='active'").bind(productId).first();
- if(!p||p.guild_id!==interaction.guild_id||p.channel_id!==interaction.channel_id||(action==="buy:"&&p.message_id!==interaction.message?.id))return reply("Produto indisponível.");
+ const p=await env.DB.prepare("SELECT p.*,s.guild_id,u.discord_id owner_discord FROM products p JOIN stores s ON s.id=p.store_id JOIN users u ON u.id=s.owner_id WHERE p.id=? AND p.status='active'").bind(productId).first();
+ if(!p||p.guild_id!==interaction.guild_id||(action==="buy:"&&(p.channel_id!==interaction.channel_id||p.message_id!==interaction.message?.id)))return reply("Produto indisponível.");
  const activeStore=await env.DB.prepare("SELECT s.id FROM stores s JOIN users u ON u.id=s.owner_id WHERE s.id=? AND u.status='active' AND (u.role IN('owner','admin') OR EXISTS(SELECT 1 FROM subscriptions sub WHERE sub.user_id=u.id AND sub.status='active' AND (sub.lifetime=1 OR datetime(sub.expires_at)>datetime('now')))) AND NOT EXISTS(SELECT 1 FROM server_controls c WHERE c.store_id=s.id AND (c.enabled=0 OR c.removed_at IS NOT NULL))").bind(p.store_id).first();
  if(!activeStore)return reply("Esta loja está temporariamente indisponível.");
- const actor=interaction.member?.user?.id||interaction.user?.id;
+ const actor=interaction.member?.user?.id||interaction.user?.id;if(!actor)return reply("Conta indisponível.");
+ const bot=await cartBot(env,p,interaction);if(!bot)return reply("Bot da loja indisponível.");
+ const inPrivate=interaction.channel_id!==p.channel_id;
+ if(inPrivate&&!await checkPrivateCart(bot,p,actor,interaction.channel_id))return reply("Carrinho inválido ou pertence a outro comprador.");
+ if(action==="close-cart:"){if(!inPrivate)return reply("Carrinho inválido.");return reply(await closePrivateCart(bot,p,actor,interaction.channel_id)?"Carrinho fechado. Pedidos existentes permanecem no histórico.":"Não foi possível fechar o carrinho.");}
  const denied=await shieldCheck(env.DB,p.store_id,actor,action==="checkout:"||action==="coupon-submit:");
  if(denied)return reply(denied==="attempt_limit"?"Muitas tentativas. Tente novamente em alguns minutos.":"Compra indisponível para esta conta. Entre em contato com o suporte.");
  await env.DB.batch([
@@ -23,6 +28,7 @@ export async function cart(interaction,env){
  const variants=(await env.DB.prepare("SELECT v.*,(SELECT count(*) FROM stock WHERE variant_id=v.id AND status='available') AS available FROM variants v WHERE product_id=?").bind(productId).all()).results;
  const available=variants.filter(v=>v.available>0);
  if(!available.length)return reply("Produto sem estoque.");
+ if(action==="buy:"){const controls=[{type:1,components:[{type:3,custom_id:"choose:"+p.id,placeholder:"Selecione a variação",options:available.slice(0,25).map(v=>({label:v.name,value:v.id,description:"R$ "+(v.price_cents/100).toFixed(2)}))}]}];try{return reply("Seu carrinho: <#"+await openPrivateCart(bot,p,actor,controls)+">");}catch(e){return reply(e.message||"Não foi possível abrir o carrinho.");}}
  if(action==="quantity:"){
   const v=available.find(x=>x.id===ref),n=String(interaction.data?.values?.[0]||"");if(!v||!/^(?:[1-9]|10)$/.test(n)||Number(n)>quantityLimit(v))return reply("Quantidade indisponível.");
   return reply("Selecionado: "+p.name+" — "+v.name+"\nQuantidade: "+n+"\nTotal: R$ "+(v.price_cents*Number(n)/100).toFixed(2)+"\nCupons disponíveis apenas para uma unidade nesta versão.",[{type:1,components:[{type:2,style:3,label:"Continuar para Pix",custom_id:"checkout:"+v.id+":"+n},...(n==="1"?[{type:2,style:2,label:"Aplicar cupom",custom_id:"coupon:"+v.id}]:[])]}]);
@@ -43,8 +49,10 @@ export async function cart(interaction,env){
   if(!discordId)return reply("Não foi possível identificar sua conta Discord.");
   await env.DB.prepare("INSERT INTO customers(id,store_id,discord_id,username) VALUES(?,?,?,?) ON CONFLICT(store_id,discord_id) DO UPDATE SET username=excluded.username").bind(crypto.randomUUID(),p.store_id,discordId,username).run();
   const customer=await env.DB.prepare("SELECT id FROM customers WHERE store_id=? AND discord_id=?").bind(p.store_id,discordId).first();
-  const orderId="discord:"+interaction.id;
+  const orderId=inPrivate?"cart:"+interaction.channel_id:"discord:"+interaction.id;
   const db=env.DB;
+  const configuredPix=await db.prepare("SELECT bank,key_type,pix_key,recipient FROM manual_pix_settings WHERE store_id=? AND enabled=1").bind(p.store_id).first();
+  if(inPrivate){if(!configuredPix)return reply("Pix ainda não configurado.");if(await db.prepare("SELECT id FROM orders WHERE id=? AND store_id=?").bind(orderId,p.store_id).first())return reply("Este carrinho já possui um pedido. Confira a mensagem de pagamento ou fale com o vendedor.");}
   const coupon=isCoupon?await db.prepare("SELECT id,discount,fixed_cents FROM coupons WHERE store_id=? AND (product_id=? OR all_products=1) AND code=? AND active=1 AND (fixed_cents IS NOT NULL OR discount BETWEEN 1 AND 99) AND (expires_at IS NULL OR datetime(expires_at)>datetime('now')) AND (max_uses IS NULL OR coalesce(uses,0)<max_uses)").bind(p.store_id,p.id,code).first():null;
   if(isCoupon&&!coupon)return reply("Cupom inválido, expirado ou sem usos disponíveis.");
   const discount=coupon?Math.min(v.price_cents-1,(coupon.fixed_cents??Math.floor(v.price_cents*coupon.discount/100))):0;
@@ -53,12 +61,13 @@ export async function cart(interaction,env){
    db.prepare("INSERT OR IGNORE INTO orders(id,store_id,customer_id,variant_id,quantity,total_cents,status) SELECT ?,?,?,v.id,?,v.price_cents*?,'pending' FROM variants v JOIN products p ON p.id=v.product_id WHERE v.id=? AND p.store_id=? AND p.status='active' AND (v.infinite_stock=0 OR ?=1) AND (SELECT count(*) FROM stock WHERE variant_id=v.id AND status='available')>=?").bind(orderId,p.store_id,customer.id,quantity,quantity,v.id,p.store_id,quantity,quantity),
    db.prepare("INSERT OR IGNORE INTO order_stock(order_id,stock_id) SELECT o.id,s.id FROM orders o JOIN stock s ON s.variant_id=o.variant_id WHERE o.id=? AND o.status='pending' AND s.status='available' AND NOT EXISTS(SELECT 1 FROM order_stock WHERE order_id=o.id) ORDER BY s.created_at,s.id LIMIT ?").bind(orderId,quantity),
    db.prepare("UPDATE stock SET status='reserved',reserved_until=datetime('now','+10 minutes') WHERE id IN (SELECT os.stock_id FROM order_stock os JOIN orders o ON o.id=os.order_id JOIN variants v ON v.id=o.variant_id WHERE o.id=? AND o.status='pending' AND v.infinite_stock=0) AND status='available'").bind(orderId),
-   ...(coupon?[db.prepare("INSERT INTO coupon_redemptions(order_id,coupon_id,original_cents,discount_cents) SELECT o.id,?,?,? FROM orders o WHERE o.id=? AND o.status='pending' AND EXISTS(SELECT 1 FROM order_stock WHERE order_id=o.id) AND NOT EXISTS(SELECT 1 FROM coupon_redemptions WHERE order_id=o.id)").bind(coupon.id,v.price_cents,discount,orderId)]:[])
+   ...(coupon?[db.prepare("INSERT INTO coupon_redemptions(order_id,coupon_id,original_cents,discount_cents) SELECT o.id,?,?,? FROM orders o WHERE o.id=? AND o.status='pending' AND EXISTS(SELECT 1 FROM order_stock WHERE order_id=o.id) AND NOT EXISTS(SELECT 1 FROM coupon_redemptions WHERE order_id=o.id) AND NOT EXISTS(SELECT 1 FROM manual_pix_orders WHERE order_id=o.id)").bind(coupon.id,v.price_cents,discount,orderId)]:[]),
+   ...(inPrivate?[db.prepare("INSERT OR IGNORE INTO manual_pix_orders(order_id,store_id,amount_cents) SELECT o.id,o.store_id,o.total_cents FROM orders o WHERE o.id=? AND o.store_id=? AND o.customer_id=? AND o.variant_id=? AND o.quantity=? AND o.status='pending' AND o.total_cents=? AND (SELECT count(*) FROM order_stock WHERE order_id=o.id)=o.quantity AND NOT EXISTS(SELECT 1 FROM payments WHERE order_id=o.id)").bind(orderId,p.store_id,customer.id,v.id,quantity,v.price_cents*quantity-discount),db.prepare("UPDATE stock SET reserved_until=datetime('now','+24 hours') WHERE status='reserved' AND id IN (SELECT stock_id FROM order_stock WHERE order_id=?) AND EXISTS(SELECT 1 FROM manual_pix_orders WHERE order_id=? AND status='pending')").bind(orderId,orderId)]:[])
   ]);}catch(error){if(String(error?.message).includes("order_store_unavailable"))return reply("Esta loja está temporariamente indisponível.");if(/shield_blocked|shield_pending_limit/.test(String(error?.message))){await shieldEvent(db,p.store_id,discordId,String(error.message).includes("shield_blocked")?"blacklist":"pending_limit");return reply("Não foi possível criar uma nova reserva. Confira seus pedidos pendentes ou fale com o suporte.");}if(isCoupon){console.warn("coupon_checkout_failed",{order_id:orderId});return reply("Cupom indisponível ou sistema de descontos ainda não atualizado. Nenhum Pix foi gerado.");}throw error;}
-  const order=await db.prepare("SELECT o.id,o.total_cents,o.quantity FROM orders o JOIN order_stock os ON os.order_id=o.id JOIN variants v ON v.id=o.variant_id JOIN stock st ON st.id=os.stock_id AND st.variant_id=o.variant_id AND ((v.infinite_stock=0 AND st.status='reserved' AND st.reserved_until>datetime('now')) OR (v.infinite_stock=1 AND st.status='available')) WHERE o.id=? AND o.customer_id=? AND o.status='pending' AND o.quantity=? GROUP BY o.id HAVING count(*)=o.quantity").bind(orderId,customer.id,quantity).first();
-  if(!order)return reply("Estoque indisponível ou pedido expirado.");
+  const order=await db.prepare("SELECT o.id,o.total_cents,o.quantity,o.variant_id FROM orders o JOIN order_stock os ON os.order_id=o.id JOIN variants v ON v.id=o.variant_id JOIN stock st ON st.id=os.stock_id AND st.variant_id=o.variant_id AND ((v.infinite_stock=0 AND st.status='reserved' AND st.reserved_until>datetime('now')) OR (v.infinite_stock=1 AND st.status='available')) WHERE o.id=? AND o.customer_id=? AND o.status='pending' AND o.quantity=? GROUP BY o.id HAVING count(*)=o.quantity").bind(orderId,customer.id,quantity).first();
+  if(!order||order.variant_id!==v.id||order.total_cents!==v.price_cents*quantity-discount)return reply("Estoque indisponível ou pedido já criado.");
   if(isCoupon){const applied=await db.prepare("SELECT coupon_id FROM coupon_redemptions WHERE order_id=?").bind(orderId).first();if(applied?.coupon_id!==coupon.id)return reply("Cupom não aplicado. Nenhum Pix foi gerado.");}
-  const pix=await db.prepare("SELECT bank,key_type,pix_key,recipient FROM manual_pix_settings WHERE store_id=? AND enabled=1").bind(p.store_id).first();
+  const pix=configuredPix;
   if(pix){
    await db.batch([
     db.prepare("INSERT OR IGNORE INTO manual_pix_orders(order_id,store_id,amount_cents) SELECT id,store_id,total_cents FROM orders WHERE id=? AND status='pending' AND NOT EXISTS(SELECT 1 FROM payments WHERE order_id=orders.id)").bind(orderId),

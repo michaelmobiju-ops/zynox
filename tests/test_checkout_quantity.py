@@ -18,7 +18,7 @@ INSERT INTO stock VALUES('a','v','available',NULL,'1'),('b','v','available',NULL
   verify=get("SELECT o.id,o.total_cents,o.quantity")
   db.execute(order,('o','s','c',2,2,'v','s',2,2))
   db.execute(alloc,('o',2));db.execute(reserve,('o',))
-  self.assertEqual(db.execute(verify,('o','c',2)).fetchone(),('o',2000,2))
+  self.assertEqual(db.execute(verify,('o','c',2)).fetchone(),('o',2000,2,'v'))
   db.execute(order,('o2','s','c',2,2,'v','s',2,2))
   self.assertIsNone(db.execute("SELECT id FROM orders WHERE id='o2'").fetchone())
   db.execute("UPDATE stock SET status='available' WHERE id='a'")

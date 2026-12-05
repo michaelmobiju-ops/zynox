@@ -20,3 +20,7 @@ Deploy: manter branch main no Worker zynox; verificar o build e o domínio de pr
 ## Port de checkout — etapa 2
 
 Quantidade de 1 a 10 para estoque finito, seleção no checkout existente, reserva atômica e conferência da quantidade antes de mostrar o Pix. Cupons permanecem restritos a uma unidade; estoque infinito permanece unitário. Entrega exige a quantidade completa de reservas, envia todas as keys em uma DM (arquivo quando necessário) e usa o recibo com branding da main. Mantém trava de entrega de resultado incerto e verificação de pagamentos da main. Não cria canal de compra privado, não fecha carrinho após 10 segundos, não altera esquema de cupons. Validar em ambiente isolado antes da publicação.
+
+## Etapa 3A — carrinho privado
+
+Novas compras abrem canal com permissões específicas, validação da identidade do bot e comprador; administradores do Discord ainda podem acessar. Pix permanece efêmero. Um pedido por canal; reserva e registro Pix na mesma transação. Confirmação permanece no painel com referência bancária. Fechar manualmente não cancela o pedido. Não altera o D1. QR e fechamento automático são etapas separadas.

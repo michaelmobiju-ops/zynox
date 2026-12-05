@@ -24,6 +24,7 @@ import {storefront} from "./storefront.js";
 import {customBots} from "./custom-bots.js";
 import {ticketInteraction} from "./ticket-panels.js";
 import {cart} from "./cart.js";
+import {deferCartAction,finishDeferredCart} from "./private-cart.js";
 import {paymentWebhook} from "./payment-webhook.js";
 import {commerce} from "./commerce.js";
 import {
@@ -207,6 +208,7 @@ export default {
         const inviteReply=await inviteInteraction(interaction,env);if(inviteReply)return json(inviteReply);
         const giveawayReply=await giveawayInteraction(interaction,env);if(giveawayReply)return json(giveawayReply);
         const rewardReply=await rewardsInteraction(interaction,env);if(rewardReply)return json(rewardReply);
+        if([3,5].includes(interaction.type)&&deferCartAction(interaction.data?.custom_id)&&typeof interaction.token==="string"&&ctx?.waitUntil){ctx.waitUntil((async()=>{let result;try{result=await cart(interaction,env);}catch{result={type:4,data:{content:"Operação indisponível. Confira o carrinho ou o painel antes de repetir.",flags:64}};}try{await finishDeferredCart(interaction,result);}catch{console.warn("cart_deferred_response_failed");}})());return json({type:5,data:{flags:64}});}
         if (interaction.type === 3) { const ticket=await ticketInteraction(interaction,env,ctx);if(ticket)return json(ticket);const result = await cart(interaction,env); if(result) return json(result); }
         if(interaction.type===5&&String(interaction.data?.custom_id||"").startsWith("coupon-submit:")){const result=await cart(interaction,env);if(result)return json(result);}
         const replies = {
