@@ -1,3 +1,4 @@
+import {refreshVariant} from "./product-announcement.js";
 import {csvCell} from "./crm.js";
 import {encryptLicenseStock,validProductKey} from "./product-licenses.js";
 const json=(x,status=200)=>Response.json(x,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
@@ -84,5 +85,6 @@ export async function migrationApi(request,env,store,body,storeChannels){
  if(!statements.length)return fail("Nenhum item para importar.");
  let results;try{results=await db.batch(statements);}catch(e){if(String(e).includes("plan_product_quota"))return fail("Limite de produtos do plano atingido. Importação cancelada.",409);throw e;}
  const changed=results.reduce((n,r)=>n+(r.meta?.changes||0),0);
- return json({valid:true,imported:true,changed,expected:statements.length,partial:changed!==statements.length});
+ const announcement=body.kind==="stock"?await refreshVariant(env,String(body.variant_id||""),id):"not_published";
+ return json({valid:true,imported:true,changed,expected:statements.length,partial:changed!==statements.length,announcement});
 }

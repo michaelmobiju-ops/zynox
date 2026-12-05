@@ -1,3 +1,4 @@
+import {refreshAnnouncement} from "./product-announcement.js";
 import {completeAllocation,receiptBody} from "./checkout-quantity.js";
 import {getBranding} from "./branding.js";
 import {botTokenForStore} from "./custom-bots.js";
@@ -89,6 +90,7 @@ export async function paymentWebhook(request,env){
   env.DB.prepare("UPDATE orders SET status='paid',paid_at=COALESCE(paid_at,datetime('now')) WHERE id=? AND status='pending'").bind(row.order_id)
  ]);
  try{await announceSale(env,row.order_id);}catch{}
+ await refreshAnnouncement(env,row.order_id);
  await deliver(env,row.order_id);
  return json({received:true});
 }

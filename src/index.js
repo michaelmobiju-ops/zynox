@@ -1,3 +1,4 @@
+import {productBotIdentity} from "./product-announcement.js";
 export {BotGateway} from "./bot-gateway.js";
 import {unifiedChat} from "./unified-chat.js";
 import {publicPlans} from "./plans.js";
@@ -124,8 +125,10 @@ async function storeChannels(request,env) {
         const store = stores.find(s=>s.id===id);
         if (!store) return json({error:"Loja não encontrada."},404);
         const guild = store.guild_id;
-        const call = p => fetch("https://discord.com/api/v10"+p,{headers:{Authorization:"Bot "+env.DISCORD_BOT_TOKEN},signal:AbortSignal.timeout(8000)});
-        const [gr,mr,br,cr] = await Promise.all([call("/guilds/"+guild),call("/guilds/"+guild+"/members/"+user.discord_id),call("/guilds/"+guild+"/members/"+env.DISCORD_CLIENT_ID),call("/guilds/"+guild+"/channels")]);
+        const identity=url.searchParams.get("product")==="1"?await productBotIdentity(env,store.id):{id:env.DISCORD_CLIENT_ID,token:env.DISCORD_BOT_TOKEN};
+        if(!identity.id||!identity.token)return json({error:"Bot indisponível."},503);
+        const call = p => fetch("https://discord.com/api/v10"+p,{headers:{Authorization:"Bot "+identity.token},signal:AbortSignal.timeout(8000)});
+        const [gr,mr,br,cr] = await Promise.all([call("/guilds/"+guild),call("/guilds/"+guild+"/members/"+user.discord_id),call("/guilds/"+guild+"/members/"+identity.id),call("/guilds/"+guild+"/channels")]);
         if (![gr,mr,br,cr].every(r=>r.ok)) return json({error:"Servidor indisponível ou acesso removido."},403);
         const [g,m,b,channels] = await Promise.all([gr.json(),mr.json(),br.json(),cr.json()]);
         const base = member => g.roles.reduce((p,r)=>r.id===guild||member.roles.includes(r.id)?p|BigInt(r.permissions):p,0n);
@@ -145,7 +148,7 @@ async function storeChannels(request,env) {
           return p;
         }
         const required=19456n;
-        return json({channels:channels.filter(c=>[0,5].includes(c.type)&&(effective(m,user.discord_id,c)&1024n)!==0n).map(c=>({id:c.id,name:c.name,available:(effective(b,env.DISCORD_CLIENT_ID,c)&required)===required}))});
+        return json({channels:channels.filter(c=>[0,5].includes(c.type)&&(effective(m,user.discord_id,c)&1024n)!==0n).map(c=>({id:c.id,name:c.name,available:(effective(b,identity.id,c)&required)===required}))});
       
 }
 

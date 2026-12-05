@@ -1,3 +1,4 @@
+import {announcementPayload,productMessage,refreshProduct,refreshVariant,refreshAnnouncement} from "./product-announcement.js";
 import {scheduleCartClose} from "./cart-auto-close.js";
 import {pixSettings,normalizePixText} from "./private-pix.js";
 import {managementAllowed} from "./plans.js";
@@ -11,7 +12,7 @@ import {marketingApi} from "./marketing.js";
 import {analyticsApi} from "./analytics.js";
 import {shieldApi} from "./shield.js";
 import {flowApi} from "./flow.js";
-import {brandingApi,getBranding,brandEmbed} from "./branding.js";
+import {brandingApi} from "./branding.js";
 import {productLicenseApi} from "./product-licenses.js";
 import {crmApi} from "./crm.js";
 import {rewardsApi} from "./rewards.js";
@@ -104,7 +105,7 @@ export async function commerce(request,env,storeChannels,ctx){
   const name=String(body.name||"").trim(),description=String(body.description||""),image=String(body.image_url||""),color=String(body.color||"#7135FF"),button=String(body.button_text||"Comprar"),channel=String(body.channel_id||"");
   const variants=body.variants;
   if(!name||name.length>256||description.length>4096||image.length>2048||(image&&!/^https:\/\//i.test(image))||!/^#[0-9a-f]{6}$/i.test(color)||!button||button.length>80||!/^\d{17,20}$/.test(channel)||!Array.isArray(variants)||variants.length<1||variants.length>25||variants.some(v=>!v||typeof v.name!=="string"||!v.name.trim()||v.name.length>80||!Number.isSafeInteger(v.price_cents)||v.price_cents<1||v.price_cents>100000000))return fail("Dados do produto inválidos.");
-  const check=await storeChannels(new Request(url.origin+"/api/store/channels?store="+encodeURIComponent(store.id),{headers:{Cookie:request.headers.get("Cookie")||""}}),env);
+  const check=await storeChannels(new Request(url.origin+"/api/store/channels?product=1&store="+encodeURIComponent(store.id),{headers:{Cookie:request.headers.get("Cookie")||""}}),env);
   if(!check.ok||!(await check.json()).channels?.some(c=>c.id===channel&&c.available))return fail("Canal não autorizado.",403);
   if(!body.has_variations&&variants.length!==1)return fail("Produto sem variações deve ter apenas um preço.");
   const existing=body.product_id?await env.DB.prepare("SELECT * FROM products WHERE id=? AND store_id=?").bind(String(body.product_id),store.id).first():null;
@@ -136,15 +137,16 @@ export async function commerce(request,env,storeChannels,ctx){
    }
   }
   try{await env.DB.batch(statements);}catch(e){if(String(e).includes("plan_product_quota"))return fail("Limite de produtos do plano atingido.",409);throw e;}
-  return json({success:true,id},existing?200:201);
+  const announcement=existing?await refreshProduct(env,id,store.id):"not_published";
+  return json({success:true,id,announcement},existing?200:201);
  }
  if(path==="/api/commerce/products/delete"&&request.method==="POST"){
    const id=String(body.product_id||"");
-   const p=await env.DB.prepare("SELECT id,channel_id,message_id,status FROM products WHERE id=? AND store_id=?").bind(id,store.id).first();
+   const p=await env.DB.prepare("SELECT id,store_id,channel_id,message_id,status FROM products WHERE id=? AND store_id=?").bind(id,store.id).first();
    if(!p)return fail("Produto não encontrado.",404);
    if(p.status==="archived")return json({success:true});
    if(p.message_id){
-    const response=await call("/channels/"+p.channel_id+"/messages/"+p.message_id,{method:"DELETE"});
+    const response=await productMessage(env,p,"DELETE");
     if(!response.ok&&response.status!==404)return fail("Não foi possível remover o anúncio do Discord. Confira as permissões do bot.",502);
    }
    await env.DB.prepare("UPDATE products SET status='archived',message_id=NULL WHERE id=? AND store_id=?").bind(id,store.id).run();
@@ -179,7 +181,7 @@ export async function commerce(request,env,storeChannels,ctx){
   const variantId=String(body.variant_id||""),stockId=String(body.stock_id||"");
   const result=await env.DB.prepare("DELETE FROM stock WHERE id=? AND variant_id=? AND status='available' AND EXISTS(SELECT 1 FROM variants v JOIN products p ON p.id=v.product_id WHERE v.id=? AND p.store_id=? AND v.infinite_stock=0) AND NOT EXISTS(SELECT 1 FROM order_stock os WHERE os.stock_id=?)").bind(stockId,variantId,variantId,store.id,stockId).run();
   if(!result.meta.changes)return fail("Key não disponível para remoção ou já vinculada a pedido.",409);
-  return json({success:true});
+  return json({success:true,announcement:await refreshVariant(env,variantId,store.id)});
  }
  if(path==="/api/commerce/stock/mode"&&request.method==="POST"){
   if(typeof body.infinite!=="boolean")return fail("Modo inválido.");
@@ -187,7 +189,7 @@ export async function commerce(request,env,storeChannels,ctx){
   if(!v)return fail("Variação não encontrada.",404);
   const result=await env.DB.prepare("UPDATE variants SET infinite_stock=? WHERE id=? AND NOT EXISTS(SELECT 1 FROM orders WHERE variant_id=? AND status IN ('pending','paid','delivering')) AND (?=0 OR ((SELECT count(*) FROM stock WHERE variant_id=? AND status='available')=1 AND NOT EXISTS(SELECT 1 FROM stock WHERE variant_id=? AND status='reserved')))").bind(body.infinite?1:0,v.id,v.id,body.infinite?1:0,v.id,v.id).run();
   if(!result.meta.changes)return fail("Estoque infinito exige exatamente uma key disponível e nenhum pedido pendente.",409);
-  return json({success:true});
+  return json({success:true,announcement:await refreshVariant(env,v.id,store.id)});
  }
  if(path==="/api/commerce/stock"&&request.method==="POST"){
   const v=await env.DB.prepare("SELECT v.id,v.infinite_stock FROM variants v JOIN products p ON p.id=v.product_id WHERE v.id=? AND p.store_id=?").bind(String(body.variant_id||""),store.id).first();
@@ -210,19 +212,18 @@ export async function commerce(request,env,storeChannels,ctx){
    statements.push(env.DB.prepare("INSERT INTO stock(id,variant_id,key_encrypted,key_fingerprint) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM variants WHERE id=? AND infinite_stock=0) ON CONFLICT(variant_id,key_fingerprint) DO NOTHING").bind(crypto.randomUUID(),v.id,hex(iv)+":"+hex(encrypted),fingerprint,v.id));
   }
   const results=await env.DB.batch(statements);
-  return json({success:true,added:results.reduce((n,x)=>n+x.meta.changes,0)});
+  return json({success:true,added:results.reduce((n,x)=>n+x.meta.changes,0),announcement:await refreshVariant(env,v.id,store.id)});
  }
  if(path==="/api/commerce/publish"&&request.method==="POST"){
   const p=await env.DB.prepare("SELECT * FROM products WHERE id=? AND store_id=?").bind(String(body.product_id||""),store.id).first();
   if(!p)return fail("Produto não encontrado.",404);
-  const check=await storeChannels(new Request(url.origin+"/api/store/channels?store="+encodeURIComponent(store.id),{headers:{Cookie:request.headers.get("Cookie")||""}}),env);
+  const check=await storeChannels(new Request(url.origin+"/api/store/channels?product=1&store="+encodeURIComponent(store.id),{headers:{Cookie:request.headers.get("Cookie")||""}}),env);
   if(!check.ok||!(await check.json()).channels?.some(c=>c.id===p.channel_id&&c.available))return fail("Canal não autorizado.",403);
-  const embed={title:p.name,description:p.description||undefined,color:parseInt(p.color.slice(1),16),...(p.image_url?{image:{url:p.image_url}}:{})};
-  const payload={embeds:[brandEmbed(embed,await getBranding(env,store.id))],allowed_mentions:{parse:[]},components:[{type:1,components:[{type:2,style:1,label:p.button_text,custom_id:"buy:"+p.id,disabled:false}]}]};
+  const payload=await announcementPayload(env,p);
   const locked=await env.DB.prepare("UPDATE products SET status='publishing' WHERE id=? AND store_id=? AND status IN ('draft','active')").bind(p.id,store.id).run();
   if(!locked.meta.changes)return fail("Publicação em andamento ou requer revisão.",409);
   let response;
-  try{response=await call("/channels/"+p.channel_id+"/messages"+(p.message_id?"/"+p.message_id:""),{method:p.message_id?"PATCH":"POST",body:JSON.stringify({...payload,...(!p.message_id?{nonce:p.id.replaceAll("-","").slice(0,25),enforce_nonce:true}:{})})});}catch{return fail("Resultado incerto; confira o Discord antes de repetir.",502);}
+  try{response=await productMessage(env,p,p.message_id?"PATCH":"POST",{...payload,...(!p.message_id?{nonce:p.id.replaceAll("-","").slice(0,25),enforce_nonce:true}:{})});}catch{return fail("Resultado incerto; confira o Discord antes de repetir.",502);}
   if(!response.ok){await env.DB.prepare("UPDATE products SET status=? WHERE id=?").bind(p.status,p.id).run();return fail("Discord recusou a publicação.",502);}
   const message=await response.json();
   await env.DB.prepare("UPDATE products SET message_id=?,status='active' WHERE id=? AND store_id=?").bind(message.id,p.id,store.id).run();
@@ -275,6 +276,7 @@ export async function commerce(request,env,storeChannels,ctx){
   ]);}catch{return fail("Referência já utilizada ou confirmação indisponível.",409);}
   if(!result[0].meta.changes||!result[1].meta.changes)return fail("Pedido já processado ou confirmação incompleta.",409);
   const cartCloseScheduled=scheduleCartClose(ctx,env,id,store.id);
+  if(ctx?.waitUntil)ctx.waitUntil(refreshAnnouncement(env,id));else await refreshAnnouncement(env,id);
   try{await announceSale(env,id);}catch{}
   let delivery="pending";try{delivery=await deliver(env,id);}catch{}
   return json({success:true,status:delivery==="delivered"?"delivered":"paid",delivery,cartCloseScheduled});

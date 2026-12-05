@@ -962,7 +962,7 @@ function navigate(page) {
         if(p.image_url){const img=node("img");img.src=p.image_url;img.alt="Imagem do produto";img.loading="lazy";img.referrerPolicy="no-referrer";img.style.cssText="width:100%;max-width:220px;max-height:120px;object-fit:contain;border-radius:8px;";card.append(img);}
         card.append(node("h3",p.name),node("p",p.status==="active"?"Publicado":p.status==="draft"?"Rascunho":p.status));
         for(const v of d.variants.filter(v=>v.product_id===p.id)){const line=node("div",undefined,"neon-variant");line.append(node("strong",v.name+" — "+money(v.price_cents)));const qty=Number(v.available);const state=v.infinite_stock?"available":qty===0?"empty":qty<=3?"low":"available";line.append(node("span","Estoque: "+(v.infinite_stock?"Infinito":v.available),"neon-stock "+state));card.append(line);}
-        card.append(button("Editar produto",()=>openEditor(p)),button(p.message_id?"Atualizar anúncio":"Publicar no Discord",async()=>{await api("/api/commerce/publish",{store_id:id,product_id:p.id});await load();}),button("Excluir produto",async()=>{if(!await confirmInApp("Excluir este produto? O anúncio será removido do Discord e o histórico de vendas será preservado."))return;await api("/api/commerce/products/delete",{store_id:id,product_id:p.id});await load();},true));listing.append(card);
+        card.append(button("Editar produto",()=>openEditor(p)),button(p.message_id?"Atualizar anúncio":"Publicar no Discord",async()=>{await api("/api/commerce/publish",{store_id:id,product_id:p.id});toast("Anúncio publicado ou atualizado.",true);await load();}),button("Excluir produto",async()=>{if(!await confirmInApp("Excluir este produto? O anúncio será removido do Discord e o histórico de vendas será preservado."))return;await api("/api/commerce/products/delete",{store_id:id,product_id:p.id});await load();},true));listing.append(card);
       }filter();if(!d.products.length)listing.append(node("p","Nenhum produto cadastrado. Clique em Adicionar produto."));
     }
     async function openEditor(product){
@@ -992,7 +992,7 @@ function navigate(page) {
               if(item.status==="available"){const editKey=button("Editar",async()=>{const editRow=node("div",undefined,"stock-key-editor"),newKey=input("Nova key para substituir a atual");newKey.maxLength=1000;newKey.type="password";newKey.autocomplete="off";editRow.append(newKey,button("Salvar nova key",async()=>{if(!newKey.value.trim())throw Error("Informe a nova key.");await api("/api/commerce/stock/replace",{store_id:id,variant_id:v.id,stock_id:item.id,key:newKey.value});newKey.value="";await refreshKeys();toast("Key atualizada.",true);}),button("Cancelar",()=>editRow.remove()));if(line.nextElementSibling?.classList.contains("stock-key-editor"))line.nextElementSibling.remove();line.after(editRow);newKey.focus();});line.append(editKey);}
               if(item.status==="available"&&!result.infinite)line.append(button("Remover",async()=>{
                 if(!await confirmInApp("Remover esta key do estoque? Essa ação não pode ser desfeita."))return;
-                await api("/api/commerce/stock/remove",{store_id:id,variant_id:v.id,stock_id:item.id});
+                const update=await api("/api/commerce/stock/remove",{store_id:id,variant_id:v.id,stock_id:item.id});if(update.announcement==="pending")toast("Estoque salvo; atualize o anúncio manualmente.");
                 await refreshKeys();
               },true));
               stockList.append(line);
@@ -1001,7 +1001,7 @@ function navigate(page) {
           stockTools.addEventListener("toggle",()=>{if(stockTools.open)refreshKeys().catch(e=>toast(e.message));});
           row.append(stockTools);
         }
-        if(v)row.append(button(v.infinite_stock?"Desativar estoque infinito":"Ativar estoque infinito",async()=>{if(variants.some(x=>x.keys.value.trim()))throw Error("Salve as novas keys antes de alterar o modo.");await api("/api/commerce/stock/mode",{store_id:id,variant_id:v.id,infinite:!v.infinite_stock});await load();const updated=data.products.find(x=>x.id===product.id);if(updated)await openEditor(updated);}));
+        if(v)row.append(button(v.infinite_stock?"Desativar estoque infinito":"Ativar estoque infinito",async()=>{if(variants.some(x=>x.keys.value.trim()))throw Error("Salve as novas keys antes de alterar o modo.");const update=await api("/api/commerce/stock/mode",{store_id:id,variant_id:v.id,infinite:!v.infinite_stock});if(update.announcement==="pending")toast("Modo salvo; atualize o anúncio manualmente.");await load();const updated=data.products.find(x=>x.id===product.id);if(updated)await openEditor(updated);}));
         else row.append(button("Remover variação",()=>{if(variants.length>1){variants.splice(variants.indexOf(entry),1);row.remove();}}));
         rows.append(row);
         entry.variantNameField=variantNameField;
@@ -1018,7 +1018,7 @@ function navigate(page) {
       const actions=node("div",undefined,"product-actions");actions.append(save,button("Cancelar",()=>editor.replaceChildren()));
       form.append(basic,appearance,inventory,actions);
       form.scrollIntoView({behavior:"smooth",block:"start"});
-      const result=await api("/api/store/channels?store="+encodeURIComponent(id));if(!editor.contains(form)||stores.value!==id)return;
+      const result=await api("/api/store/channels?product=1&store="+encodeURIComponent(id));if(!editor.contains(form)||stores.value!==id)return;
       for(const c of result.channels){const o=new Option("#"+c.name+(c.available?"":" — sem permissão"),c.id);o.disabled=!c.available;channels.append(o);}channels.value=product?.channel_id||"";channels.disabled=Boolean(product?.message_id);
     }
     stores.addEventListener("change",()=>load().catch(e=>status.textContent=e.message));
