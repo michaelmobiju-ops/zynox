@@ -28,3 +28,7 @@ Novas compras abrem canal com permissões específicas, validação da identidad
 ## Etapa 3B — Pix copia e cola e QR
 
 Migração 0039 adiciona cidade opcional. Sem migração, o Pix por chave permanece disponível; QR exige cidade real cadastrada. O valor é derivado do pedido reservado e o botão copia o valor original da mensagem, após conferir comprador, loja, canal e pedido pendente. Sem consulta ao banco nem confirmação automática. Aplique 0039 após backup e teste de migração. QR estático deve ser conferido no aplicativo bancário antes de pagar.
+
+## Etapa 4 — fechamento automático
+
+Após confirmação manual pelo painel (EndToEndId válido e ambas as atualizações confirmadas), o Worker inicia a notificação e a entrega de forma independente. O canal recebe um recibo sem chaves, com aviso de 10 segundos. Após aguardar 10 segundos a partir do aviso, o Worker relê pedido, identidade do comprador e permissões do canal antes de excluir. Só fecha canais criados pela versão atual com topic ZYNOX_CART:v1 e order_id cart:. Se aviso, permissões ou exclusão falharem, o canal pode permanecer aberto; use fechamento manual. O processamento waitUntil é best effort, não uma fila persistente. Não altera estoque nem pagamento, não depende de sucesso da DM e não exige nova migração.

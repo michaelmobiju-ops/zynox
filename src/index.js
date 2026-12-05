@@ -575,7 +575,7 @@ export default {
       if(path.startsWith("/api/studio/"))return studioApi(request,env);
       if(path.startsWith("/api/staff/"))return staffApi(request,env);
       if(path==="/staff"||path==="/staff/"||path==="/staff.html"){if(!await getSession(request,env))return redirect("/");return servePage(request,env,"/staff");}
-      if (path.startsWith("/api/commerce/")) return commerce(request,env,storeChannels);
+      if (path.startsWith("/api/commerce/")) return commerce(request,env,storeChannels,ctx);
 
       if (path === "/api/notifications" || path === "/api/notifications/read") {
         const user = await getSession(request, env);

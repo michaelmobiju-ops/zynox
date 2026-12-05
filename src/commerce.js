@@ -1,3 +1,4 @@
+import {scheduleCartClose} from "./cart-auto-close.js";
 import {pixSettings,normalizePixText} from "./private-pix.js";
 import {managementAllowed} from "./plans.js";
 import {invitesApi} from "./invites.js";
@@ -23,7 +24,7 @@ import {deliver} from "./payment-webhook.js";
 import {getSession} from "./auth.js";
 const json=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
 const fail=(error,status=400)=>json({error},status);
-export async function commerce(request,env,storeChannels){
+export async function commerce(request,env,storeChannels,ctx){
  const url=new URL(request.url),path=url.pathname;
  const user=await getSession(request,env);
  if(!user)return fail("Autenticação necessária.",401);
@@ -272,10 +273,11 @@ export async function commerce(request,env,storeChannels){
    env.DB.prepare("UPDATE manual_pix_orders SET status='confirmed',confirmed_by=?,bank_reference=?,confirmed_at=datetime('now') WHERE order_id=? AND store_id=? AND status='pending' AND EXISTS(SELECT 1 FROM orders WHERE id=? AND status='pending')").bind(user.id,reference,id,store.id,id),
    env.DB.prepare("UPDATE orders SET status='paid',paid_at=datetime('now') WHERE id=? AND store_id=? AND status='pending' AND EXISTS(SELECT 1 FROM manual_pix_orders WHERE order_id=? AND status='confirmed' AND bank_reference=?)").bind(id,store.id,id,reference)
   ]);}catch{return fail("Referência já utilizada ou confirmação indisponível.",409);}
-  if(!result[0].meta.changes)return fail("Pedido já processado.",409);
+  if(!result[0].meta.changes||!result[1].meta.changes)return fail("Pedido já processado ou confirmação incompleta.",409);
+  const cartCloseScheduled=scheduleCartClose(ctx,env,id,store.id);
   try{await announceSale(env,id);}catch{}
   let delivery="pending";try{delivery=await deliver(env,id);}catch{}
-  return json({success:true,status:delivery==="delivered"?"delivered":"paid",delivery});
+  return json({success:true,status:delivery==="delivered"?"delivered":"paid",delivery,cartCloseScheduled});
  }
  if(path==="/api/commerce/manual-pix/retry-delivery"&&request.method==="POST"){
   const id=String(body.order_id||"");
