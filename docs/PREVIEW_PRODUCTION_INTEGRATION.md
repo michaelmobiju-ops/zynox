@@ -24,3 +24,7 @@ Quantidade de 1 a 10 para estoque finito, seleção no checkout existente, reser
 ## Etapa 3A — carrinho privado
 
 Novas compras abrem canal com permissões específicas, validação da identidade do bot e comprador; administradores do Discord ainda podem acessar. Pix permanece efêmero. Um pedido por canal; reserva e registro Pix na mesma transação. Confirmação permanece no painel com referência bancária. Fechar manualmente não cancela o pedido. Não altera o D1. QR e fechamento automático são etapas separadas.
+
+## Etapa 3B — Pix copia e cola e QR
+
+Migração 0039 adiciona cidade opcional. Sem migração, o Pix por chave permanece disponível; QR exige cidade real cadastrada. O valor é derivado do pedido reservado e o botão copia o valor original da mensagem, após conferir comprador, loja, canal e pedido pendente. Sem consulta ao banco nem confirmação automática. Aplique 0039 após backup e teste de migração. QR estático deve ser conferido no aplicativo bancário antes de pagar.

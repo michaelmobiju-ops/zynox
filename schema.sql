@@ -613,3 +613,5 @@ WHEN NEW.status='pending' AND NOT EXISTS(
  AND NOT EXISTS(SELECT 1 FROM server_controls c WHERE c.store_id=s.id AND (c.enabled=0 OR c.removed_at IS NOT NULL))
 )
 BEGIN SELECT RAISE(ABORT,'order_store_unavailable'); END;
+
+ALTER TABLE manual_pix_settings ADD COLUMN merchant_city TEXT NOT NULL DEFAULT '';

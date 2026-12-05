@@ -1,3 +1,4 @@
+import {qrGif} from "./pix-qr.js";
 import {botTokenForStore} from "./custom-bots.js";
 const snow=v=>typeof v==="string"&&/^\d{17,22}$/.test(v);
 export const cartTopic=(product,buyer)=>"ZYNOX_CART:v1:"+product+":"+buyer;
@@ -38,6 +39,8 @@ export async function closePrivateCart(bot,p,buyer,id){
 export const deferCartAction=custom=>/^(buy:|checkout:|coupon-submit:|close-cart:|copy-cart-pix:)/.test(String(custom||""));
 export async function finishDeferredCart(interaction,result){
  const {flags,...data}=result?.type===4?result.data:{content:"Operação indisponível."};
- const r=await fetch("https://discord.com/api/v10/webhooks/"+encodeURIComponent(interaction.application_id)+"/"+encodeURIComponent(interaction.token)+"/messages/@original",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(data),signal:AbortSignal.timeout(8000)});
+ let body=JSON.stringify(data),headers={"Content-Type":"application/json"};
+ if(result?.qr){try{const form=new FormData(),image=qrGif(result.qr);data.attachments=[{id:0,filename:"pix.gif"}];data.embeds[0].image={url:"attachment://pix.gif"};form.append("payload_json",JSON.stringify(data));form.append("files[0]",new Blob([image],{type:"image/gif"}),"pix.gif");body=form;headers={};}catch{/* Keep the original payment payload if QR rendering fails. */}}
+ const r=await fetch("https://discord.com/api/v10/webhooks/"+encodeURIComponent(interaction.application_id)+"/"+encodeURIComponent(interaction.token)+"/messages/@original",{method:"PATCH",headers,body,signal:AbortSignal.timeout(8000)});
  if(!r.ok)console.warn("cart_response_failed",{status:r.status});
 }
