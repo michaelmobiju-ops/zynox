@@ -1,0 +1,6 @@
+import test from "node:test";import assert from "node:assert/strict";import {releaseReadiness,RELEASE} from "../src/release-readiness.js";
+test("release readiness separates config checks from live checkout",async()=>{
+ const env={DB:{prepare:sql=>({first:async()=>sql.includes("sqlite_master")?{sql:"CHECK(bank IN ('mercadopago','santander'))"}:{ok:1},all:async()=>({results:[{name:"merchant_city"}]})})},BOT_GATEWAY:{idFromName(){}},AI:{run(){}},DISCORD_BOT_TOKEN:"secret-value",DISCORD_CLIENT_ID:"app",STOCK_ENCRYPTION_KEY:"s".repeat(32),PASSWORD_PEPPER:"p".repeat(16),ASSETS:{fetch:async()=>new Response("asset",{headers:{"content-type":"application/javascript"}})}};
+ const r=await releaseReadiness(env);assert.equal(r.release,RELEASE);assert.equal(r.configuration_ready,true);assert.equal(r.live_discord_checkout_verified,false);assert.doesNotMatch(JSON.stringify(r),/secret-value/);
+ const missing=await releaseReadiness({...env,BOT_GATEWAY:null,ASSETS:{fetch:async()=>new Response("<html>",{headers:{"content-type":"text/html"}})}});assert.equal(missing.configuration_ready,false);assert.equal(missing.checks.gateway_binding,"missing");assert.equal(missing.checks["asset:/chat-agent.js"],"missing");
+});

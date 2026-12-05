@@ -243,11 +243,12 @@ CREATE INDEX IF NOT EXISTS idx_support_user ON support_requests(user_id,status);
 
 CREATE TABLE IF NOT EXISTS manual_pix_settings (
  store_id TEXT PRIMARY KEY REFERENCES stores(id),
- bank TEXT NOT NULL CHECK(bank IN ('nubank','picpay','itau','other')),
+ bank TEXT NOT NULL CHECK(bank IN ('nubank','mercadopago','picpay','itau','inter','bradesco','caixa','bb','santander','other')),
  key_type TEXT NOT NULL CHECK(key_type IN ('CPF','CNPJ','EMAIL','PHONE','EVP')),
  pix_key TEXT NOT NULL,
  recipient TEXT NOT NULL,
- enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))
+ enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
+ merchant_city TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS manual_pix_orders (
  order_id TEXT PRIMARY KEY REFERENCES orders(id),
@@ -614,4 +615,3 @@ WHEN NEW.status='pending' AND NOT EXISTS(
 )
 BEGIN SELECT RAISE(ABORT,'order_store_unavailable'); END;
 
-ALTER TABLE manual_pix_settings ADD COLUMN merchant_city TEXT NOT NULL DEFAULT '';

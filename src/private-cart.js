@@ -36,7 +36,7 @@ export async function closePrivateCart(bot,p,buyer,id){
  if(!await checkPrivateCart(bot,p,buyer,id))return false;
  return (await call(bot,"/channels/"+id,"DELETE")).ok;
 }
-export const deferCartAction=custom=>/^(buy:|checkout:|coupon-submit:|close-cart:|copy-cart-pix:)/.test(String(custom||""));
+export const deferCartAction=custom=>/^(buy:|choose:|quantity:|checkout:|coupon-submit:|close-cart:|copy-cart-pix:)/.test(String(custom||""));
 export async function finishDeferredCart(interaction,result){
  const {flags,...data}=result?.type===4?result.data:{content:"Operação indisponível."};
  let body=JSON.stringify(data),headers={"Content-Type":"application/json"};

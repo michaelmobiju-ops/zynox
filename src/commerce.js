@@ -255,11 +255,13 @@ export async function commerce(request,env,storeChannels,ctx){
   const patterns={CPF:/^\d{11}$/,CNPJ:/^\d{14}$/,EMAIL:/^[^\s@]+@[^\s@]+\.[^\s@]+$/,PHONE:/^\+55\d{10,11}$/,EVP:/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i};
   if(!["nubank","mercadopago","picpay","itau","inter","bradesco","caixa","bb","santander","other"].includes(bank)||!Object.hasOwn(patterns,type)||!patterns[type].test(key)||key.length>150||!recipient||recipient.length>100||/[\r\n]/.test(recipient))return fail("Informe banco, titular e chave Pix válidos. Use apenas dígitos no CPF/CNPJ e +55 no telefone.");
   if(body.accept_disclosure!==true)return fail("Confirme que a chave será exibida privadamente ao comprador.");
+  try{
   const city=typeof body.merchant_city==="string"?body.merchant_city.trim():null;
   if(city!==null&&(city.length>80||(city&&!normalizePixText(city,15))))return fail("Informe uma cidade válida.");
   if(city!==null){try{await env.DB.prepare("INSERT INTO manual_pix_settings(store_id,bank,key_type,pix_key,recipient,merchant_city,enabled) VALUES(?,?,?,?,?,?,1) ON CONFLICT(store_id) DO UPDATE SET bank=excluded.bank,key_type=excluded.key_type,pix_key=excluded.pix_key,recipient=excluded.recipient,merchant_city=excluded.merchant_city,enabled=1").bind(store.id,bank,type,key,recipient,city).run();}
   catch(e){if(!/no such column|has no column named merchant_city/i.test(String(e)))throw e;if(city)return fail("Aplique a migração 0039 para habilitar QR Code Pix.",503);await env.DB.prepare("INSERT INTO manual_pix_settings(store_id,bank,key_type,pix_key,recipient,enabled) VALUES(?,?,?,?,?,1) ON CONFLICT(store_id) DO UPDATE SET bank=excluded.bank,key_type=excluded.key_type,pix_key=excluded.pix_key,recipient=excluded.recipient,enabled=1").bind(store.id,bank,type,key,recipient).run();}}
   else{await env.DB.prepare("INSERT INTO manual_pix_settings(store_id,bank,key_type,pix_key,recipient,enabled) VALUES(?,?,?,?,?,1) ON CONFLICT(store_id) DO UPDATE SET bank=excluded.bank,key_type=excluded.key_type,pix_key=excluded.pix_key,recipient=excluded.recipient,enabled=1").bind(store.id,bank,type,key,recipient).run();}
+  }catch(e){if(/CHECK constraint failed.*bank/i.test(String(e)))return fail("Este banco exige a migração 0040. Até lá, selecione Outro banco.",503);throw e;}
   return json({success:true});
  }
  if(path==="/api/commerce/manual-pix/confirm"&&request.method==="POST"){

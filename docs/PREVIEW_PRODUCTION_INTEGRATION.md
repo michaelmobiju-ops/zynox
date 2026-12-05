@@ -44,3 +44,7 @@ Portados lista de bots, perfil com banner e avatar, cartões de configuração e
 ## Etapa 6A — anúncios e estoque
 
 Anúncio usa preços e estoque físico por variação, com cor do produto, identidade visual, rodapé/banner da marca e botão desabilitado quando esgotado. Reservas não contam como vendas; estoque confirmado exclui pedidos pagos. Atualização PATCH após edição de produto, adição/remoção de keys, modo infinito, importação CSV e confirmação de pagamento. Não reposta anúncios automaticamente: se a mensagem foi criada por outro bot, Discord pode recusar a edição; a migração de autoria exige revisão. O painel mantém a seleção de canais restrita ao bot escolhido para produtos; outros módulos preservam a configuração anterior. Atualizações do Discord são best effort, sem fila persistente. Recompensas, licenças, cancelamentos administrativos e alterações de branding podem exigir atualização manual do anúncio. Nenhuma migração D1 nova.
+
+## Revisão de produção
+
+Corrigidos timeout de seleção de variação/quantidade, feedback de anúncio/entrega, definição de cidade no schema novo e incompatibilidade de bancos. Migração 0040 exige 0039 e preserva registros. Não executar schema.sql sobre banco existente. GET /api/release informa versão; GET /api/owner/release-readiness verifica configurações, migrations e assets, não substitui testes reais.

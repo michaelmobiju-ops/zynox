@@ -1,3 +1,4 @@
+import {RELEASE,releaseReadiness} from "./release-readiness.js";
 import {productBotIdentity} from "./product-announcement.js";
 export {BotGateway} from "./bot-gateway.js";
 import {unifiedChat} from "./unified-chat.js";
@@ -160,6 +161,13 @@ export default {
 
     try {
 
+      if(path==="/api/release"&&request.method==="GET")return json({release:RELEASE});
+      if(path==="/api/owner/release-readiness"){
+        if(request.method!=="GET")return json({error:"Método não permitido."},405);
+        const user=await getSession(request,env);
+        if(!user||user.role!=="owner")return json({error:"Acesso exclusivo do DONO."},403);
+        return json(await releaseReadiness(env));
+      }
       if(path==="/api/owner/monitor"){
         if(request.method!=="GET")return json({error:"Método não permitido."},405);
         const user=await getSession(request,env);
