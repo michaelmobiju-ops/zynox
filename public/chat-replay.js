@@ -10,7 +10,7 @@
   if(userAt<0)return null;
   const request=rows[userAt],answer=action==="regenerate"?target:rows.slice(userAt+1).find(r=>r.role==="user"||r.role==="assistant");
   const kind=request.requestMode||(answer?.role==="assistant"&&answer.blob?"image":"ideas");
-  return {prefix:rows.slice(0,userAt),message:request.content,attachment:request.attachment||null,document:request.document||null,mode:kind,format:request.requestFormat||answer?.format||"image",quality:request.requestQuality||answer?.quality||"quality",search:request.requestSearch===true,fileFormat:request.requestFileFormat||null,storeId:request.requestStoreId||null,resolved:action==="regenerate"?request.requestPrompt||null:null};
+  return {prefix:rows.slice(0,userAt),message:request.content,attachment:request.attachment||null,document:request.document||null,mode:kind,format:request.requestFormat||answer?.format||"image",quality:request.requestQuality||answer?.quality||"quality",search:request.requestSearch===true,fileFormat:request.requestFileFormat||null,storeId:request.requestStoreId||null,agentKind:request.requestAgentKind||null,resolved:action==="regenerate"?request.requestPrompt||null:null};
  }
  globalThis.ZynoxChatReplay=Object.freeze({plan});
 })();
