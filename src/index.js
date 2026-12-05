@@ -1,3 +1,4 @@
+export {BotGateway} from "./bot-gateway.js";
 import {unifiedChat} from "./unified-chat.js";
 import {publicPlans} from "./plans.js";
 import {inviteInteraction,syncInviteRoles} from "./invites.js";

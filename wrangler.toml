@@ -67,3 +67,11 @@ period = 60
 
 [build]
 command = "npm run build:pdf"
+
+[[durable_objects.bindings]]
+name = "BOT_GATEWAY"
+class_name = "BotGateway"
+
+[[migrations]]
+tag = "gateway-v1"
+new_sqlite_classes = ["BotGateway"]

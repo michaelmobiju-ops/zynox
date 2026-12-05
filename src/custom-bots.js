@@ -1,3 +1,4 @@
+import {startGateway,validPresence} from "./bot-gateway.js";
 import {getSession} from "./auth.js";
 const respond=(value,status=200)=>Response.json(value,{status,headers:{"Cache-Control":"no-store"}});
 const fail=(message,status=400)=>respond({error:message},status);
@@ -35,6 +36,45 @@ export async function customBots(request,env){
  const store=await env.DB.prepare("SELECT id,guild_id FROM stores WHERE id=? AND owner_id=?").bind(storeId,user.id).first();
  if(!store)return fail("Servidor não encontrado ou sem permissão.",404);
  const current=await env.DB.prepare("SELECT store_id,application_id,bot_user_id,bot_name,public_key,token_cipher FROM custom_bots WHERE store_id=?").bind(storeId).first();
+ if(url.pathname==="/api/custom-bot/details"&&request.method==="GET"){
+  if(!current)return fail("Bot não encontrado.",404);
+  const token=await customBotToken(env,current);
+  const safe=async path=>{try{return await discord(token,path);}catch{return {ok:false,status:0,data:{}};}};
+  const [identity,app,member,gateway]=await Promise.all([safe("/users/@me"),safe("/oauth2/applications/@me"),safe("/guilds/"+store.guild_id+"/members/"+current.bot_user_id),startGateway(env,storeId,"status")]);
+  const u=identity.data||{},cdn=(kind,hash)=>typeof hash==="string"&&/^(a_)?[a-f0-9]+$/i.test(hash)&&u.id?"https://cdn.discordapp.com/"+kind+"/"+u.id+"/"+hash+"."+(hash.startsWith("a_")?"gif":"png")+"?size=512":null;
+  return respond({name:identity.ok?u.username:current.bot_name,nickname:member.ok?(member.data.nick||""):null,bio:app.ok?(app.data.description||""):null,avatar_url:identity.ok?cdn("avatars",u.avatar):null,banner_url:identity.ok?cdn("banners",u.banner):null,gateway,interactions_url:url.origin+"/discord/interactions/"+current.application_id,checks:{identity:identity.status,application:app.status,guild_member:member.status}});
+ }
+ if(url.pathname==="/api/custom-bot/presence"&&request.method==="POST"){
+  if(!current)return fail("Bot não encontrado.",404);
+  const activity=typeof body.activity==="string"?body.activity.trim():"",presence={status:body.status,activities:activity?[{name:activity,type:Number(body.type)}]:[],afk:false,since:null};
+  if(!validPresence(presence)||![0,2,3,5].includes(Number(body.type)))return fail("Presença inválida.");
+  const gateway=await startGateway(env,storeId,"presence",{presence});
+  if(gateway.state==="unavailable")return fail("Gateway indisponível.",503);
+  return respond({gateway});
+ }
+ if(url.pathname==="/api/custom-bot/power"&&request.method==="POST"){
+  if(!current)return fail("Bot não encontrado.",404);
+  if(!["enable","disable","restart"].includes(body.action)||((body.action==="enable"||body.action==="restart")&&body.confirm!==true))return fail("Confirme a ativação da presença.");
+  const gateway=await startGateway(env,storeId,body.action);
+  if(gateway.state==="unavailable")return fail("Gateway indisponível.",503);
+  return respond({gateway});
+ }
+ if(url.pathname==="/api/custom-bot/commands"&&request.method==="POST"){
+  if(!current)return fail("Bot não encontrado.",404);
+  const token=await customBotToken(env,current),path="/applications/"+current.application_id+"/guilds/"+store.guild_id+"/commands";
+  const commands=[{name:"ping",description:"Testar conexão"},{name:"zynox",description:"Conhecer a ZYNOX"},{name:"ajuda",description:"Comandos disponíveis"},{name:"painel",description:"Abrir o painel"}],results=[];
+  for(const command of commands){const r=await discord(token,path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(command)});results.push({name:command.name,ok:r.ok,status:r.status});}
+  return respond({success:results.every(r=>r.ok),results});
+ }
+ if(url.pathname==="/api/custom-bot/replace-token"&&request.method==="POST"){
+  if(!current)return fail("Bot não encontrado.",404);
+  const token=String(body.token||"").trim();if(token.length<40||token.length>300||!/^[A-Za-z0-9._-]+$/.test(token))return fail("Token inválido.");
+  const [identity,app,member]=await Promise.all([discord(token,"/users/@me"),discord(token,"/oauth2/applications/@me"),discord(token,"/guilds/"+store.guild_id+"/members/"+current.bot_user_id)]);
+  if(!identity.ok||!identity.data.bot||!app.ok||!member.ok||identity.data.id!==current.bot_user_id||app.data.id!==current.application_id)return fail("O token precisa pertencer ao mesmo bot e servidor.",403);
+  const r=await env.DB.prepare("UPDATE custom_bots SET token_cipher=?,updated_at=CURRENT_TIMESTAMP WHERE store_id=? AND application_id=?").bind(await seal(env,token),storeId,current.application_id).run();
+  if(!r.meta.changes)return fail("Bot alterado. Atualize a página.",409);
+  const state=await startGateway(env,storeId,"status");return respond({success:true,gateway:state.enabled?await startGateway(env,storeId,"restart"):state});
+ }
  if(request.method==="GET")return respond({connected:!!current,bot:current?{application_id:current.application_id,bot_user_id:current.bot_user_id,name:current.bot_name,interactions_url:url.origin+"/discord/interactions/"+current.application_id}:null});
  if(url.pathname==="/api/custom-bot/connect"){
   const token=String(body.token||"").trim();
@@ -64,6 +104,11 @@ export async function customBots(request,env){
    const response=await discord(token,"/users/@me",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({[kind]:data})});
    if(!response.ok)return fail("Discord recusou a alteração de "+kind+" (HTTP "+response.status+").",502);
    return respond({success:true});
+  }
+  if(kind==="nickname"){
+   if(typeof body.nickname!=="string"||body.nickname.length>32||/[\r\n]/.test(body.nickname))return fail("Apelido inválido.");
+   const response=await discord(token,"/guilds/"+store.guild_id+"/members/@me",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({nick:body.nickname.trim()||null})});
+   if(!response.ok)return fail("Discord recusou o apelido (HTTP "+response.status+").",502);return respond({success:true});
   }
   if(kind==="bio"){
    const description=String(body.description||"").trim();

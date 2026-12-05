@@ -1422,10 +1422,10 @@ function navigate(page) {
     async function refresh(){
       profile.replaceChildren();
       if(!storeSelect.value){connection.textContent="Selecione um servidor.";return;}
-      const result=await api("/api/custom-bot/status?store="+encodeURIComponent(storeSelect.value));
+      const id=storeSelect.value;const result=await api("/api/custom-bot/status?store="+encodeURIComponent(id));if(storeSelect.value!==id)return;
       connection.textContent=result.connected?"Bot conectado: "+result.bot.name+" · Aplicação "+result.bot.application_id:"Nenhum bot próprio conectado a este servidor.";
       if(!result.connected)return;
-      const note=node("p","O token fica criptografado no servidor. Para receber interações do Discord, configure o endereço abaixo no Discord Developer. A integração completa de vendas com bots próprios ainda está em desenvolvimento.");
+      const note=node("p","O token fica criptografado no servidor. Para receber interações do Discord, configure o endereço abaixo no Discord Developer. Mantenha esse endpoint configurado: ele recebe as interações de vendas e comandos. A presença online é opcional.");
       const endpoint=input("URL de interações");endpoint.value=result.bot.interactions_url;endpoint.readOnly=true;
       profile.append(node("h3","Personalização do perfil"),note,field("Interactions Endpoint URL",endpoint),button("Copiar URL",()=>navigator.clipboard.writeText(endpoint.value)));
       for(const kind of ["avatar","banner"]){
@@ -1433,13 +1433,19 @@ function navigate(page) {
         profile.append(field(kind==="avatar"?"Foto de perfil (até 1 MB)":"Banner (até 1 MB)",picker),button(kind==="avatar"?"Atualizar foto do bot":"Atualizar banner do bot",async()=>{
           const file=picker.files?.[0];if(!file)throw Error("Escolha uma imagem.");if(file.size>1024*1024)throw Error("A imagem deve ter no máximo 1 MB.");
           const image=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error("Falha ao ler imagem."));reader.readAsDataURL(file);});
-          await api("/api/custom-bot/profile",{store_id:storeSelect.value,kind,image});toast("Imagem atualizada no Discord.",true);
+          await api("/api/custom-bot/profile",{store_id:id,kind,image});toast("Imagem atualizada no Discord.",true);
         }));
       }
       const bio=node("textarea");bio.placeholder="Descrição da aplicação no Discord";bio.maxLength=400;bio.rows=3;
-      profile.append(field("Biografia / descrição",bio),button("Salvar biografia",async()=>{await api("/api/custom-bot/profile",{store_id:storeSelect.value,kind:"bio",description:bio.value});toast("Descrição atualizada.",true);}));
+      profile.append(field("Biografia / descrição",bio),button("Salvar biografia",async()=>{await api("/api/custom-bot/profile",{store_id:id,kind:"bio",description:bio.value});toast("Descrição atualizada.",true);}));
       const nickname=input("Apelido neste servidor");nickname.maxLength=32;
-      profile.append(field("Apelido do bot",nickname),button("Salvar apelido",async()=>{await api("/api/commerce/bot-nickname",{store_id:storeSelect.value,nickname:nickname.value});toast("Apelido atualizado.",true);}));
+      profile.append(field("Apelido do bot",nickname),button("Salvar apelido",async()=>{await api("/api/custom-bot/profile",{store_id:id,kind:"nickname",nickname:nickname.value});toast("Apelido atualizado.",true);}));
+      const advanced=node("div",undefined,"control-item"),diagnostic=node("p","Consultando diagnóstico..."),presence=select([["online","Online"],["idle","Ausente"],["dnd","Não perturbe"],["invisible","Invisível"]]),activityType=select([["0","Jogando"],["2","Ouvindo"],["3","Assistindo"],["5","Competindo"]]),activity=input("Atividade do bot");activity.maxLength=100;
+      const replacement=input("Novo token do mesmo bot");replacement.type="password";replacement.autocomplete="off";
+      function describe(g){return "Gateway de presença: "+(g?.state||"indisponível")+(g?.enabled?" · ativado":" · desativado")+(g?.lastReady?" · última conexão: "+formatDate(g.lastReady):"")+(g?.lastAck?" · heartbeat: "+formatDate(g.lastAck):"");}
+      async function details(){const x=await api("/api/custom-bot/details?store="+encodeURIComponent(id));if(storeSelect.value!==id)return;diagnostic.textContent="Discord: identidade "+x.checks.identity+" · aplicação "+x.checks.application+" · servidor "+x.checks.guild_member+" | "+describe(x.gateway);if(x.nickname!==null)nickname.value=x.nickname;if(x.bio!==null)bio.value=x.bio;const p=x.gateway?.presence;if(p){presence.value=p.status;activity.value=p.activities?.[0]?.name||"";activityType.value=String(p.activities?.[0]?.type||0);}}
+      const power=async action=>{if(action!=="disable"&&!await confirmInApp("Ativar conexão de presença permanente? Ela consome a franquia de Durable Objects da Cloudflare e pode gerar cobrança em plano pago. As vendas continuam usando o endpoint HTTP."))return;const r=await api("/api/custom-bot/power",{store_id:id,action,confirm:true});diagnostic.textContent=describe(r.gateway);};
+      advanced.append(node("h3","Gerenciamento avançado"),diagnostic,button("Atualizar diagnóstico",details),node("small","Presença opcional. Desligar a presença não desliga as interações HTTP."),button("Ligar presença",()=>power("enable")),button("Desligar presença",()=>power("disable")),button("Reiniciar presença",()=>power("restart")),field("Status",presence),field("Tipo de atividade",activityType),field("Atividade",activity),button("Salvar presença",async()=>{const r=await api("/api/custom-bot/presence",{store_id:id,status:presence.value,type:Number(activityType.value),activity:activity.value});diagnostic.textContent=describe(r.gateway);}),button("Registrar comandos",async()=>{const r=await api("/api/custom-bot/commands",{store_id:id});toast(r.success?"Comandos registrados.":"Alguns comandos falharam.",r.success);}),field("Substituir token",replacement),button("Validar e substituir token",async()=>{try{await api("/api/custom-bot/replace-token",{store_id:id,token:replacement.value});toast("Token atualizado e criptografado.",true);}finally{replacement.value="";}}));profile.append(advanced);details().catch(e=>diagnostic.textContent=e.message);
     }
     storeSelect.addEventListener("change",()=>refresh().catch(e=>connection.textContent=e.message));
     api("/api/dashboard/summary?store=").then(data=>{
