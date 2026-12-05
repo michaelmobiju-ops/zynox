@@ -64,3 +64,6 @@ namespace_id = "1005"
 [ratelimits.simple]
 limit = 6
 period = 60
+
+[build]
+command = "npm run build:pdf"
