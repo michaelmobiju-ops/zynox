@@ -1,0 +1,18 @@
+# Integração Preview → produção
+
+Origem: expansion/phase-20-22 @ 99fd93a21fecb98985eb05caaa90a0b4402379ec
+Base de produção: main @ 658ccbca7f53b2c6773af976077311146a76f488
+
+As branches divergem: 50 commits exclusivos do Preview, 82 exclusivos da main. Não substituir arquivos compartilhados integralmente, nem copiar as vinculações do D1 de Preview para produção.
+
+Primeiro port compatível: manifesto PWA, registro de service worker e worker de navegação somente rede (sem cache de autenticação/API). Mantidos os estilos, scripts de IA, viewport e rotas da main.
+
+Itens ainda não promovidos do Preview:
+- BotGateway e controles de presença: integrar Durable Object, migrações de classe, roteamento, permissões e credenciais por loja sem remover bindings da main.
+- Checkout privado, quantidade, confirmação manual, encerramento após 10 s, Pix copia e cola e QR: reconciliar esquema, reservas, estoque finito/infinito e proteção de cupons com as triggers e rotas da main; validar entregas de múltiplas keys e idempotência.
+- Customização do bot, anúncios e identidade: portar de forma seletiva e preservar isolamento por loja e proteção de segredos.
+- Shield, operações, CRM, storefront, marketing, rewards, API e demais módulos: comparar implementação e dados existentes antes de portar; nomes de migrações do Preview colidem com a numeração da main.
+
+Antes de promover checkout e Gateway: backup D1 de produção, testar migração sobre cópia isolada, validar compra de múltiplas unidades, aplicação/expiração de cupons, Pix correto, confirmação única, entrega única, encerramento de carrinho, atualização de estoque, reconexão e funcionamento dos módulos da IA. A CI de JavaScript não prova o deploy Cloudflare nem o comportamento no Discord.
+
+Deploy: manter branch main no Worker zynox; verificar o build e o domínio de produção no painel da Cloudflare. Nunca executar migrações da branch de Preview diretamente no banco oficial.
