@@ -1,0 +1,3 @@
+# Voz no chat
+
+O botão de microfone usa SpeechRecognition/webkitSpeechRecognition do navegador, se disponível, e coloca o texto final no campo de mensagem para revisão. Não envia automaticamente nem grava áudio no servidor da ZYNOX. O navegador pode transmitir áudio ao seu serviço de reconhecimento. O botão Ouvir utiliza SpeechSynthesis, preferindo pt-BR. A leitura automática é opcional e só permanece ativa na sessão atual; pode exigir interação prévia conforme o navegador. Não há chamada de voz simultânea nem API paga adicional. Se não houver suporte, utilize o ditado do teclado ou texto normal. As cotas existentes de IA permanecem aplicáveis.
